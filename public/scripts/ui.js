@@ -236,10 +236,10 @@ class Scene {
   }
 
 
-  removePlayerCard(card) {
+  removePlayerCard(card, keepParent=false) { // Scene graph parent.
     if (this.playerCards.includes(card)) {
       this.playerCards.splice(this.playerCards.indexOf(card), 1);
-      card.model.setParent(null);
+      if (!keepParent) card.model.setParent(null);
     }
   }
 
@@ -255,10 +255,10 @@ class Scene {
   }
 
 
-  removeDocCard(card) {
+  removeDocCard(card, keepParent=false) { // Scene graph parent.
     if (this.docCards.includes(card)) {
       this.docCards.splice(this.docCards.indexOf(card), 1);
-      card.model.setParent(null);
+      if (!keepParent) card.model.setParent(null);
     }
   }
 

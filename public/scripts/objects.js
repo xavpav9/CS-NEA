@@ -338,9 +338,11 @@ class Pickup extends DOC {
   }
 
   popCard(keepModel=true) {
+    const keepParent = keepModel;
+
     if (this.cards.length) {
       const card = this.cards.pop();
-      this.scene.removeDocCard(card);
+      this.scene.removeDocCard(card, keepParent); // keepParent===false prevents setting of parent for scene graph, since it can sometimes override the setting of this parent in the player.addCard when lagging.
 
       if (!keepModel) this.scene.removeModel(card.model);
 
@@ -428,7 +430,7 @@ class Player {
     if (index !== -1) this.cards.splice(index, 0, card);
     else this.cards.push(card);
 
-    this.scene.addPlayerCard(card)
+    this.scene.addPlayerCard(card);
   }
 
   removeCard(card, keepModel=true) {
@@ -554,7 +556,7 @@ class Animation { // Information about an animation currently taking place.
   }
 
   update(object) {
-    const timeFraction = (this.maxTime > 0) ? Math.min(this.maxTime, Date.now() - this.start) / this.maxTime : 1;
+    const timeFraction = (this.maxTime > 0) ? Math.min(this.maxTime, Date.now() - this.start) / this.maxTime : 1; // this.maxTime can be 0 for instant animations
     const multiplier = (this.reversed) ? 1 - timeFraction : timeFraction;
 
     switch (this.type) {
