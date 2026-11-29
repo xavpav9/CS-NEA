@@ -494,7 +494,7 @@ class Player {
 
       const cardTypes = this.cards.map(card => card.type);
 
-      const priorityNum = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "j", "q", "k"];
+      const priorityNum = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "j", "q", "k", "1"];
       const prioritySuit = ["h", "s", "d", "c"];
 
       cardTypes.sort((a, b) => {

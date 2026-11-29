@@ -115,7 +115,7 @@ function handleGame(ws) {
               const numsOfCards = game.players.map(player => player.cards.length);
 
               ws.send(game.state);
-              ws.send(`refresh-cards ${game.players.length} ${numsOfCards.join(" ")} ${newPlayer.cards.join(" ")}`);
+              ws.send(`refresh-cards ${game.players.length} ${numsOfCards.join(" ")}${(newPlayer.cards.length) ? " " + newPlayer.cards.join(" ") : ""}`);
               for (const player of game.players) {
                 if (player.discard.length) {
                   ws.send(`refresh-discard ${player.uuid} ${player.discard.join(" ")}`);
@@ -239,12 +239,11 @@ function handleGame(ws) {
           const cardType = args[0];
           const cardInx = args[1];
 
-          const mappedCardInx = game.mapIndex(cardInx, player.cards.length); // Map before cards are removed from player.
+          const mappedCardInx = game.mapIndex(cardInx, player.cards.length); // Map before any cards are removed from player.
           
           if (player.turn && player.cards.includes(cardType)) {
-            if (game.startingTurn === game.turn && game.trickNumber === 0 && cardType !== "2c") {
-              break; // Must start with a 2c
-            }
+            if (!game.isCardPlayable(cardType, player)) break; // If card is not valid.
+            if (GameLogic.getCardInfo(cardType).suit === "h") game.heartsBroken = true;
 
             game.nextTurn();
             player.cards.splice(player.cards.indexOf(cardType), 1);
@@ -252,8 +251,9 @@ function handleGame(ws) {
 
             const trickFinished = (game.turn === game.startingTurn);
             const trickWinner = game.getTrickWinner();
+            const handFinished = game.players.every(p => p.cards.length === 0);
 
-            if (trickFinished && player.cards.length !== 0) {
+            if (trickFinished && !handFinished) {
               game.nextTurn(game.players.indexOf(trickWinner));
               game.nextTrick();
               game.startingTurn = game.players.indexOf(trickWinner);
@@ -266,14 +266,14 @@ function handleGame(ws) {
                 otherPlayer.ws.send(`play-card ${player.uuid} ${cardType} ${mappedCardInx}`);
               }
 
-              if (player.cards.length !== 0) { // Hand not finished
-                otherPlayer.ws.send(`turn ${game.getTurnPlayer().uuid}`);
+              if (trickFinished) {
+                otherPlayer.ws.send(`trick ${trickWinner.uuid}`);
+              }
 
-                if (trickFinished) {
-                  otherPlayer.ws.send(`trick ${trickWinner.uuid}`);
-                }
-              } else {
+              if (!handFinished) {
                 // TODO: Manage hand end (including if there is a winner)
+              } else {
+                otherPlayer.ws.send(`turn ${game.getTurnPlayer().uuid}`);
               }
             }
 
@@ -282,7 +282,7 @@ function handleGame(ws) {
               trickWinner.tricks.push(trickCards);
             }
 
-            if (player.cards.length === 0) {
+            if (handFinished) {
               // TODO: Manage hand end (including if there is a winner)
             }
           }

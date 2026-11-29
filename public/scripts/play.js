@@ -4,7 +4,6 @@ import {Card} from "./objects.js";
 
 // TODO:
 //  - When hovering at bottom of card, it jitters.
-//  - When dealing cards, if you tab out, it completely ruins the dealing animations until the user refreshes the canvas.
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can causes the game to break - one instance of this is when they get dealt 18 cards (others get 17) but not always?
 //  - Add validation to every argument received over the websocket.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.

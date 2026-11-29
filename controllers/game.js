@@ -58,6 +58,7 @@ class GameLogic {
     this.turn = 0; // Who has current turn
     this.trickNumber = 0; // Current trick number of hand
     this.startingTurn = 0; // Who started first
+    this.heartsBroken = false;
 
     GameLogic.games[id] = this;
   }
@@ -106,28 +107,16 @@ class GameLogic {
     }
   }
 
-  isCardBigger(card1, card2) {
-    const priorityNum = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "j", "q", "k", "1"];
-
-    let card1Number = parseInt(priorityNum.indexOf(card1.slice(0, -1))) + 1;
-    let card2Number = parseInt(priorityNum.indexOf(card2.slice(0, -1))) + 1;
-
-    const card1Suit = card1.at(-1);
-    const card2Suit = card2.at(-1);
-
-    return card1Suit === card2Suit && card1Number > card2Number;
-  }
-
   getTrickWinner() {
     let trickWinner = this.players[this.startingTurn];
-    let trickWinnerCard = trickWinner.discard.at(-1);
+    let trickWinnerCard = trickWinner.discard[0];
 
     if (trickWinnerCard) {
       for (let i=(this.startingTurn+1)%this.players.length; i!==this.startingTurn; i=(i+1)%this.players.length) {
         const possibleWinner = this.players[i];
-        const possibleWinnerCard = possibleWinner.discard.at(-1);
+        const possibleWinnerCard = possibleWinner.discard[0];
         if (!possibleWinnerCard) return false;
-        else if (this.isCardBigger(possibleWinnerCard, trickWinnerCard)) {
+        else if (GameLogic.isCardBigger(possibleWinnerCard, trickWinnerCard)) {
           trickWinner = possibleWinner;
           trickWinnerCard = possibleWinnerCard;
         }
@@ -135,6 +124,40 @@ class GameLogic {
     } else return false;
 
     return trickWinner;
+  }
+
+  isCardPlayable(cardType, player) {
+    const startingPlayer = this.players[this.startingTurn];
+    const firstCardOfTrick = (startingPlayer.discard.length === 0);
+    const firstTrickOfGame = (this.trickNumber === 0);
+
+    const {suit} = GameLogic.getCardInfo(cardType);
+    const otherCards = player.cards;
+
+    // First trick of game
+
+    if (firstTrickOfGame) {
+      if (firstCardOfTrick) return (cardType === "2c"); // Must start with 2c. 
+      if (suit === "c") return true; // Always valid if a club.
+      if (player.cards.map(GameLogic.getCardInfo).find(cardInfo => cardInfo.suit === "c") !== undefined) return false; // If not a club but they have clubs, it is invalid.
+      if (suit === "h" || cardType === "qs") return false; // Cannot break hearts or qs on first trick.
+
+      return true; // Else valid.
+    }
+
+    // Not first trick of game
+
+    if (firstCardOfTrick) {
+      return (suit !== "h" || this.heartsBroken); // No hearts as first card if not broken yet.
+    }
+    
+    const startingCard = startingPlayer.discard[0];
+    const {suit: startingSuit} = GameLogic.getCardInfo(startingCard);
+
+    if (startingSuit === suit) return true; // Always valid if same suit.
+    if (player.cards.map(GameLogic.getCardInfo).find(cardInfo => cardInfo.suit === startingSuit) !== undefined) return false; // If not a same suit but they have same suit, it is invalid.
+
+    return true; // Else valid
   }
 
   clearDiscards() {
@@ -154,6 +177,23 @@ class GameLogic {
       if (game.getPlayer(identification)) return game;
     }
     return false;
+  }
+
+  static getCardInfo(cardType) {
+    const priorityNum = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "j", "q", "k", "1"];
+
+    const number = cardType.slice(0, -1);
+    const suit = cardType.at(-1);
+    const priority = parseInt(priorityNum.indexOf(number));
+
+    return {number, suit, priority};
+  }
+
+  static isCardBigger(card1, card2) {
+    const {priority: card1Priority, suit: card1Suit} = GameLogic.getCardInfo(card1);
+    const {priority: card2Priority, suit: card2Suit} = GameLogic.getCardInfo(card2);
+
+    return card1Suit === card2Suit && card1Priority > card2Priority;
   }
 
   setState(state) {
