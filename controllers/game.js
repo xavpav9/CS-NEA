@@ -4,6 +4,7 @@ class Player {
     this.uuid = uuid;
     this.name = name;
     this.index = null; // Index in game order
+    this.score = 0;
     this.selectionCards = [];
     this.selectionIndices = []; // For animations
     this.cards = []; // The card types
@@ -64,6 +65,41 @@ class GameLogic {
   }
 
   static games = {};
+
+  deal() {
+    // TODO: Change placeholders (2d, 2s, 3d, 3s)
+    if (this.players.length !== 4) {
+      this.deck.cards.splice(this.deck.cards.indexOf("2d"), 1); // 3,5,6 players
+    }
+
+    if (this.players.length > 4) {
+      this.deck.cards.splice(this.deck.cards.indexOf("2s"), 1); // 5,6 players
+    }
+
+    if (this.players.length > 5) {
+      this.deck.cards.splice(this.deck.cards.indexOf("3d"), 1); // 6 players
+      this.deck.cards.splice(this.deck.cards.indexOf("3s"), 1);
+    }
+
+    const cards = this.deck.cards.slice();
+    for (const player of this.players) {
+      setTimeout(() => {
+        player.cards = cards.filter((card, inx) => inx % this.players.length === player.index);;
+        player.ws.send(`deal ${cards.length} ${player.cards.join(" ")}`);
+        player.ws.send("start");
+      }, 500);
+    }
+
+    this.deck.empty();
+    this.dealt = true;
+    this.setState("start");
+  }
+
+  resetCards() {
+    this.dealt = false;
+    for (const player of this.players) player.cards = [];
+    this.deck = new Deck();
+  }
 
   addPlayer(uuid, name, ws=null) {
     if (this.players.map(player => player.uuid).includes(uuid)) return false;
@@ -132,7 +168,6 @@ class GameLogic {
     const firstTrickOfGame = (this.trickNumber === 0);
 
     const {suit} = GameLogic.getCardInfo(cardType);
-    const otherCards = player.cards;
 
     // First trick of game
 
@@ -140,6 +175,7 @@ class GameLogic {
       if (firstCardOfTrick) return (cardType === "2c"); // Must start with 2c. 
       if (suit === "c") return true; // Always valid if a club.
       if (player.cards.map(GameLogic.getCardInfo).find(cardInfo => cardInfo.suit === "c") !== undefined) return false; // If not a club but they have clubs, it is invalid.
+      if (player.cards.map(GameLogic.getCardInfo).find(cardInfo => cardInfo.suit !== "h" || !(cardInfo.suit === "s" && cardInfo.number === "q")) === undefined) return true; // They only have hearts and qs.
       if (suit === "h" || cardType === "qs") return false; // Cannot break hearts or qs on first trick.
 
       return true; // Else valid.
@@ -148,6 +184,7 @@ class GameLogic {
     // Not first trick of game
 
     if (firstCardOfTrick) {
+      if (player.cards.map(GameLogic.getCardInfo).find(cardInfo => cardInfo.suit !== "h") === undefined) return true; // They only have hearts.
       return (suit !== "h" || this.heartsBroken); // No hearts as first card if not broken yet.
     }
     

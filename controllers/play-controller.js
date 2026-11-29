@@ -84,32 +84,21 @@ function handleGame(ws) {
               if (otherPlayer.ws && otherPlayer !== newPlayer) {
                 // Send newPlayer.ws player order information
                 if (otherPlayer.index < newPlayer.index) playerBefores.push(otherPlayer); // These need to be sent in reverse order (player-before adds player to start, so first needs to be sent last).
-                else ws.send(`player-after ${otherPlayer.uuid} ${otherPlayer.name}`);
+                else ws.send(`player-after ${otherPlayer.uuid} ${otherPlayer.name} ${otherPlayer.score}`);
 
                 // If newPlayer is new (not a reload) send otherPlayer.ws player order information
-                if (!playerReload) otherPlayer.ws.send(`player-after ${newPlayer.uuid} ${newPlayer.name}`);
+                if (!playerReload) otherPlayer.ws.send(`player-after ${newPlayer.uuid} ${newPlayer.name} ${otherPlayer.score}`);
               }
             }
 
             playerBefores.reverse();
             for (const otherPlayer of playerBefores) {
-                ws.send(`player-before ${otherPlayer.uuid} ${otherPlayer.name}`);
+                ws.send(`player-before ${otherPlayer.uuid} ${otherPlayer.name} ${otherPlayer.score}`);
             }
 
             const maxPlayerCount = gameInfo.max_player_count;
-            if (!game.dealt && maxPlayerCount === game.players.filter(player => player.ws).length) {
-              const cards = game.deck.cards.slice();
-              for (const player of game.players) {
-                setTimeout(() => {
-                  player.cards = cards.filter((card, inx) => inx % maxPlayerCount === player.index);;
-                  player.ws.send(`deal ${player.cards.join(" ")}`);
-                  player.ws.send("start");
-                  game.setState("start");
-                }, 500);
-              }
-
-              game.deck.empty();
-              game.dealt = true;
+            if (!game.dealt && game.players.every(player => player.ws)) {
+              game.deal();
             } else if (["start", "main"].includes(game.state)) {
               // Player already in running game, so send them the correct details to get back into the game.
               const numsOfCards = game.players.map(player => player.cards.length);
@@ -271,8 +260,6 @@ function handleGame(ws) {
               }
 
               if (!handFinished) {
-                // TODO: Manage hand end (including if there is a winner)
-              } else {
                 otherPlayer.ws.send(`turn ${game.getTurnPlayer().uuid}`);
               }
             }
@@ -284,6 +271,26 @@ function handleGame(ws) {
 
             if (handFinished) {
               // TODO: Manage hand end (including if there is a winner)
+              
+              // Calculate new scores
+              for (const otherPlayer of game.players) {
+                let score = 0;
+                for (const card of otherPlayer.tricks.reduce((acc, trick) => acc.concat(trick), [])) {
+                  if (GameLogic.getCardInfo(card).suit === "h") score += 1;
+                  else if (card === "qs") score += 13;
+                }
+
+                otherPlayer.score += score;
+              }
+
+              // Send hand end information
+              for (const otherPlayer of game.players) {
+                otherPlayer.ws.send(`hand-end ${game.players.map(p => p.score).join(" ")}`);
+                game.resetCards();
+              }
+              game.setState("end");
+
+              setTimeout(() => game.deal(), 5000);
             }
           }
         }

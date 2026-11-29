@@ -34,6 +34,15 @@ class Deck {
     }
   }
 
+  resize(size) {
+    while (this.cards.length > size) {
+      const card = this.cards.pop();
+      
+      if (card.doc) card.doc.removeCard(card, false);
+      else this.scene.removeDocCard(card, false);
+    }
+  }
+
   empty() {
     this.cards = [];
   }
@@ -50,11 +59,8 @@ class Game {
     this.selectedCard = null;
     this.animationBacklog = [];
 
-    this.pickupPile = new Pickup(this.scene, this.deck.cards);
-
+    this.createPickupPile();
     this.players = [];
-
-    this.scene.setPickupPile(this.pickupPile);
     this.scene.render();
   }
 
@@ -69,7 +75,13 @@ class Game {
       this.scene.removePlayer(player); // MainPlayer should be readded by whatever called this function
     }
 
-    // Clear up any other cards (including hopefully any glitchy ones)
+    this.removeCards(); // Clear up any other cards (including hopefully any glitchy ones)
+    this.removeTricks();
+    this.removeDiscards();
+    this.removePickupPile();
+  }
+
+  removeCards() {
     for (const card of this.scene.getAllCards()) {
       if (card.doc) card.doc.removeCard(card, false);
       else if (card.player) card.player.removeCard(card, false);
@@ -79,25 +91,44 @@ class Game {
         this.scene.removeModel(card.model);
       }
     }
+  }
 
-    this.scene.removePickupPile();
-    for (const doc of this.scene.getAllDocs()) {
+  removeTricks() {
+    for (const doc of this.scene.tricks) {
       this.scene.removeTrick(doc);
+      // These have no rendered model. (Model only has a node in the scene graph).
+    }
+  }
+
+  removeDiscards() {
+    for (const doc of this.scene.discards) {
       this.scene.removeDiscard(doc);
-      // These have no rendered model. (Model is only a node in the scene graph).
+      // These have no rendered model. (Model only has a node in the scene graph).
+    }
+  }
+
+  createPickupPile(resetDeck=false) {
+    if (resetDeck) {
+      this.deck = new Deck(this.scene);
+      this.dealt = false;
+      this.justDealt = false;
     }
 
     this.pickupPile = new Pickup(this.scene, this.deck.cards);
     this.scene.setPickupPile(this.pickupPile);
   }
 
+  removePickupPile() {
+    this.scene.removePickupPile();
+  }
+
   getPlayer(uuid) {
     return this.players.find(player => player.uuid === uuid);
   }
 
-  addPlayer(side, mainPlayer, uuid, name) {
-    if (side === "front") this.players.unshift(new Player(this.scene, mainPlayer, uuid, name, side));
-    else if (side === "back") this.players.push(new Player(this.scene, mainPlayer, uuid, name, side));
+  addPlayer(side, mainPlayer, uuid, name, score) {
+    if (side === "front") this.players.unshift(new Player(this.scene, mainPlayer, uuid, name, score, side));
+    else if (side === "back") this.players.push(new Player(this.scene, mainPlayer, uuid, name, score, side));
   }
 
   addPlayerCard(player, cardType) {
@@ -126,6 +157,10 @@ class Game {
 
   getMainPlayer() {
     return this.players.find(player => player.mainPlayer);
+  }
+
+  resizeDeck(size) {
+    this.deck.resize(size);
   }
 
   setMainPlayerCards(cards) {
@@ -206,6 +241,12 @@ class Game {
   addTrick(player, cardTypes) {
     const trick = new Trick(this.scene, cardTypes.map(cardType => new Card(this.scene, cardType)));
     player.addTrick(trick);
+  }
+
+  updateScores(scores) {
+    this.players.forEach((player, inx) => {
+      player.score = scores[inx];
+    });
   }
 
   deal() {

@@ -397,7 +397,7 @@ class Discard extends DOC {
 }
 
 class Player {
-  constructor(scene, mainPlayer, uuid, name, side="back") {
+  constructor(scene, mainPlayer, uuid, name, score=0, side="back") {
     this.scene = scene;
     this.cards = [];
     this.tricks = [];
@@ -405,6 +405,7 @@ class Player {
 
     this.uuid = uuid;
     this.name = name;
+    this.score = score;
 
     this.mainPlayer = mainPlayer; // Whether this player is the current client or not.
     this.turn = false; // Whether it is this player's turn. For visual use (server handles practical use).

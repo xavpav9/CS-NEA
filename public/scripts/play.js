@@ -6,6 +6,7 @@ import {Card} from "./objects.js";
 //  - When hovering at bottom of card, it jitters.
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can causes the game to break - one instance of this is when they get dealt 18 cards (others get 17) but not always?
 //  - Add validation to every argument received over the websocket.
+//  - Display scores after hand-end.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
 const canvas = document.querySelector("#c");
@@ -98,7 +99,7 @@ const WebsocketHandler = (function() {
     game.addPlayer("back", true, uuid, name);
 
     websocket.addEventListener("message", evt => {
-      let otherPlayerUUID, otherPlayerName, animationJSON, cardInx, animationID, cardType, cardTypes, mainPlayer, player, cardIndices;
+      let otherPlayerUUID, otherPlayerName, otherPlayerScore, animationJSON, cardInx, animationID, cardType, cardTypes, mainPlayer, player, cardIndices;
       const [command, ...args] = evt.data.split(" ");
 
       console.log(command, args);
@@ -106,8 +107,11 @@ const WebsocketHandler = (function() {
         case "connected":
           break;
         case "deal":
-          // args = cards dealt to player
-          game.setMainPlayerCards(args);
+          const sizeOfDeck = parseInt(args[0]);
+          cardTypes = args.slice(1);
+
+          game.resizeDeck(sizeOfDeck);
+          game.setMainPlayerCards(cardTypes);
           const dealCard = () => {
             if (game.pickupPile.cards.every(card => card.model.ready)) {
               setTimeout(() => game.deal(), 500); // Deal 500ms after models load
@@ -140,12 +144,14 @@ const WebsocketHandler = (function() {
         case "player-before":
           otherPlayerUUID = args[0];
           otherPlayerName = args[1];
-          game.addPlayer("front", false, otherPlayerUUID, otherPlayerName);
+          otherPlayerScore = args[2];
+          game.addPlayer("front", false, otherPlayerUUID, otherPlayerName, otherPlayerScore);
           break;
         case "player-after":
           otherPlayerUUID = args[0];
           otherPlayerName = args[1];
-          game.addPlayer("back", false, otherPlayerUUID, otherPlayerName);
+          otherPlayerScore = args[2];
+          game.addPlayer("back", false, otherPlayerUUID, otherPlayerName, otherPlayerScore);
           break;
         case "turn":
           otherPlayerUUID = args[0];
@@ -280,6 +286,15 @@ const WebsocketHandler = (function() {
           player = game.getPlayer(otherPlayerUUID);
           game.addTrick(player, cardTypes);
           break;
+        case "hand-end":
+          const scores = args.slice();
+          setTimeout(() => {
+            game.updateScores(scores);
+            game.removeCards();
+            game.removeTricks();
+            game.createPickupPile(true);
+            game.setState("end");
+          }, rp.PLAY_ANIMATION_TIME + rp.DISCARDTOTRICK_ANIMATION_TIME + 100);
       }
     });
   });
