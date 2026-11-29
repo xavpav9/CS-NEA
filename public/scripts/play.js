@@ -4,9 +4,8 @@ import {Card} from "./objects.js";
 
 // TODO:
 //  - When hovering at bottom of card, it jitters.
-//  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can causes the game to break - one instance of this is when they get dealt 18 cards (others get 17) but not always?
+//  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break.
 //  - Add validation to every argument received over the websocket.
-//  - Display scores after hand-end.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
 const canvas = document.querySelector("#c");
@@ -19,6 +18,7 @@ const DomHandler = (function() {
   const sortCardsBtn = document.querySelector("#sort-cards");
   const playCardBtn = document.querySelector("#play-card");
   const refreshCanvasBtn = document.querySelector("#refresh-canvas");
+  const scoresDiv = document.querySelector("#scores");
   hideSendCardsBtn();
   hidePlayCardBtn();
 
@@ -34,10 +34,45 @@ const DomHandler = (function() {
     sendCardsBtn.style.display = "inline-block";
   }
 
+  function addPlayer(side, uuid, name, score) {
+    const scoreDiv = document.createElement("div");
+    const namePara = document.createElement("p");
+    const scorePara = document.createElement("p");
+
+    scoreDiv.dataset.uuid = uuid;
+
+    namePara.textContent = name;
+    namePara.classList.add("name");
+
+    scorePara.textContent = score;
+    scorePara.classList.add("score");
+
+    scoreDiv.appendChild(namePara);
+    scoreDiv.appendChild(scorePara);
+
+    if (side === "back") scoresDiv.appendChild(scoreDiv);
+    else scoresDiv.insertBefore(scoreDiv, scoresDiv.children[0]);
+  }
+
+  function setScore(uuid, score) {
+    const scoreDiv = [...scoresDiv.children].find(scoreDiv => scoreDiv.dataset.uuid === uuid);
+    if (scoreDiv) {
+      scoreDiv.querySelector(".score").textContent = score;
+    }
+  }
+
+  function clearPlayers() {
+    [...scoresDiv.children].forEach(scoreDiv => scoreDiv.remove());
+  }
+
   return {
     hideSendCardsBtn,
     hidePlayCardBtn,
     showSendCardsBtn,
+
+    addPlayer,
+    setScore,
+    clearPlayers,
   };
 })();
 
@@ -49,6 +84,7 @@ const WebsocketHandler = (function() {
 
   let name = document.cookie.split(";").map(cookie => cookie.trim().split("=")).find(keyVal => keyVal[0] === "user")[1];
   let uuid = document.cookie.split(";").map(cookie => cookie.trim().split("=")).find(keyVal => keyVal[0] === "uuid")[1];
+  let score = 0;
   let connected = false;
 
   sendCardsBtn.addEventListener("click", evt => {
@@ -83,7 +119,9 @@ const WebsocketHandler = (function() {
       const mainPlayer = game.getMainPlayer();
 
       game.clearPlayerInfo();
+      DomHandler.clearPlayers();
       game.addPlayer("back", true, uuid, name);
+      DomHandler.addPlayer("back", uuid, name, score);
 
       mainPlayer.passingSelection = false;
       mainPlayer.sorting = false;
@@ -97,6 +135,7 @@ const WebsocketHandler = (function() {
     console.log("Connected to server.");
     websocket.send(`game ${canvas.dataset.gameid} ${name} ${uuid}`);
     game.addPlayer("back", true, uuid, name);
+    DomHandler.addPlayer("back", uuid, name, score);
 
     websocket.addEventListener("message", evt => {
       let otherPlayerUUID, otherPlayerName, otherPlayerScore, animationJSON, cardInx, animationID, cardType, cardTypes, mainPlayer, player, cardIndices;
@@ -105,6 +144,10 @@ const WebsocketHandler = (function() {
       console.log(command, args);
       switch (command) {
         case "connected":
+          break;
+        case "score":
+          score = parseInt(args[0]);
+          DomHandler.setScore(uuid,score);
           break;
         case "deal":
           const sizeOfDeck = parseInt(args[0]);
@@ -138,7 +181,7 @@ const WebsocketHandler = (function() {
           
           game.clearAllAnimations();
           game.passCardSelection(cardTypes, cardIndices).then(() => {
-            setTimeout(() => game.getMainPlayer().passingSelection = false, rp.PASSCARD_ANIMATION_TIME + 50);
+            setTimeout(() => game.getMainPlayer().passingSelection = false, rp.PASSCARD_ANIMATION_TIME + 500);
           });
           break;
         case "player-before":
@@ -146,12 +189,14 @@ const WebsocketHandler = (function() {
           otherPlayerName = args[1];
           otherPlayerScore = args[2];
           game.addPlayer("front", false, otherPlayerUUID, otherPlayerName, otherPlayerScore);
+          DomHandler.addPlayer("front", otherPlayerUUID, otherPlayerName, otherPlayerScore);
           break;
         case "player-after":
           otherPlayerUUID = args[0];
           otherPlayerName = args[1];
           otherPlayerScore = args[2];
           game.addPlayer("back", false, otherPlayerUUID, otherPlayerName, otherPlayerScore);
+          DomHandler.addPlayer("back", otherPlayerUUID, otherPlayerName, otherPlayerScore);
           break;
         case "turn":
           otherPlayerUUID = args[0];
@@ -288,13 +333,16 @@ const WebsocketHandler = (function() {
           break;
         case "hand-end":
           const scores = args.slice();
+          game.setState("end");
+
           setTimeout(() => {
             game.updateScores(scores);
+            for (const player of game.players) DomHandler.setScore(player.uuid, player.score);
+
             game.removeCards();
             game.removeTricks();
             game.createPickupPile(true);
-            game.setState("end");
-          }, rp.PLAY_ANIMATION_TIME + rp.DISCARDTOTRICK_ANIMATION_TIME + 100);
+          }, rp.PLAY_ANIMATION_TIME + rp.DISCARDTOTRICK_ANIMATION_TIME + 500);
       }
     });
   });

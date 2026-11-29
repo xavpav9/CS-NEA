@@ -73,6 +73,8 @@ function handleGame(ws) {
           if (newPlayer && gameInfo && game) {
             const playerReload = Boolean(newPlayer.ws); // Whether the player has reloaded the page or pressed refresh button.
             newPlayer.ws = ws;
+
+            newPlayer.ws.send(`score ${newPlayer.score}`);
             
             if (!playerReload) {
               newPlayer.index = game.newestPlayerIndex;
@@ -279,6 +281,15 @@ function handleGame(ws) {
                   if (GameLogic.getCardInfo(card).suit === "h") score += 1;
                   else if (card === "qs") score += 13;
                 }
+                otherPlayer.tricks = []; // Clear tricks
+                otherPlayer.discard = []; // Clear discard just in case
+
+                if (score === 26) { // Shoot the Moon
+                  for (const notOtherPlayer of game.players) {
+                    if (otherPlayer !== notOtherPlayer) notOtherPlayer.score += 26;
+                  }
+                  break;
+                }
 
                 otherPlayer.score += score;
               }
@@ -290,7 +301,7 @@ function handleGame(ws) {
               }
               game.setState("end");
 
-              setTimeout(() => game.deal(), 5000);
+              setTimeout(() => game.deal(), 10000); // TODO: Wait until every player is ready
             }
           }
         }

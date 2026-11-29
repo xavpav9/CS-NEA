@@ -2,13 +2,14 @@ import {m3, m4, v3} from "./linear-algebra.js";
 import {Node, Animation} from "./objects.js";
 
 const rp = { // Rendering Parameters
-  ANGLE_SEPARATION: Math.PI/32, // Separation of cards on circle around player.
-  CARD_DIST: 16, // Radius of circle which cards lie on from the player.
-  DIP: -4, // How far cards are below line-of-sight of player.
+  ANGLE_SEPARATION: Math.PI/34, // Separation of cards on circle around player.
+  CARD_DIST: 18, // Radius of circle which cards lie on from the player.
+  DIP: -5, // How far cards are below line-of-sight of player.
 
-  TRICK_COLUMN_SEPARATION: 0.4,
-  TRICK_ROW_SEPARATION: 0.4,
-  TRICKS_PER_ROW: 4,
+  TRICK_COLUMN_SEPARATION: 0.35,
+  TRICK_ROW_SEPARATION: 0.5,
+  TRICK_SEPARATION_FROM_CENTRE: 0.4,
+  TRICKS_PER_ROW: 5,
 
   UP_ANIMATION_TIME: 150,
   PLAY_ANIMATION_TIME: 1000,
@@ -35,7 +36,7 @@ class Scene {
     this.textureCount = 1; // 0 is the picking texture
     this.textures = [null]; // Cache of textures
 
-    this.cameraPosition = [0, 15, 27];
+    this.cameraPosition = [0, 20, 34];
     this.origin = new Node(); // Root node of scene graph
     this.currentId = 0; // Current thing being picked (0 = nothing)
     this.active = true; // Whether rendering or not
@@ -494,6 +495,11 @@ class Scene {
     model.source.rotation[1] += card.player.angle;
     model.source.translation[1] += 0.025 + 0.05 * count; // 0.05 = depth of card
 
+    if (!card.getAnimation()) {
+      model.source.scaling[0] *= 2;
+      model.source.scaling[2] *= 2;
+    }
+
     return model;
   }
 
@@ -513,7 +519,7 @@ class Scene {
 
     // Tricks are arranged in a grid. These are there relative placements in this grid.
     const columnOffset = rp.TRICK_COLUMN_SEPARATION * (trickCount % rp.TRICKS_PER_ROW - (rp.TRICKS_PER_ROW-1)/2); // Offset from centre
-    const rowOffset = rp.TRICK_ROW_SEPARATION * (Math.floor(trickCount / rp.TRICKS_PER_ROW)); // Offset from side nearest discard pile
+    const rowOffset = rp.TRICK_SEPARATION_FROM_CENTRE + rp.TRICK_ROW_SEPARATION * (Math.floor(trickCount / rp.TRICKS_PER_ROW)); // Offset from side nearest discard pile
 
     const currentX = x * (1 + rowOffset);
     const currentZ = z * (1 + rowOffset);
@@ -611,7 +617,7 @@ class Scene {
       for (const card of this.getAllCards()) {
         if (card.model.reset) card.model.source.reset();
 
-        card.model.source.scaling = [1.3, 1.3, 1];
+        card.model.source.scaling = [1.3, 1, 1.3];
 
         card.animate();
       }
@@ -651,9 +657,9 @@ class Scene {
         }
 
         // Set up discard piles infront of players
-        player.discard.model.source.translation[0] += player.position[0] * 0.15;
+        player.discard.model.source.translation[0] += player.position[0] * 0.3;
         player.discard.model.source.translation[1] += 0;
-        player.discard.model.source.translation[2] += player.position[2] * 0.15;
+        player.discard.model.source.translation[2] += player.position[2] * 0.3;
 
 
         let discardCardCount = 0;
@@ -846,8 +852,8 @@ class Scene {
   resizeCanvas() {
     const style = getComputedStyle(this.canvas);
     if (this.gl.canvas.width !== this.canvas.width || this.gl.canvas.height !== this.canvas.height || this.canvas.width !== parseInt(style.width) || this.canvas.height !== parseInt(style.height)) {
-      this.canvas.width = parseInt(style.width);
-      this.canvas.height = parseInt(style.height);
+      this.canvas.width = parseInt(style.width) * 2;
+      this.canvas.height = parseInt(style.height) * 2;
 
       this.gl.canvas.width = this.canvas.width;
       this.gl.canvas.height = this.canvas.height;
