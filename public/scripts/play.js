@@ -4,7 +4,7 @@ import {Card} from "./objects.js";
 
 // TODO:
 //  - When hovering at bottom of card, it jitters.
-//  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break.
+//  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break. It seems that two players are affected by this, and in a 3 player game, show that the card numbers are 17, 16 and 18?
 //  - Add validation to every argument received over the websocket.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
@@ -176,13 +176,16 @@ const WebsocketHandler = (function() {
           break;
         case "pass-cards":
           // args = 3 cards being passed to player, then all the player card indices for animation
-          cardTypes = args.slice(0, 3);
-          cardIndices = args.slice(3).map(num => parseInt(num));
+          const direction = parseInt(args[0]);
+          if (direction !== 0) { // direction===0 means no pass-cards
+            cardTypes = args.slice(1, 4);
+            cardIndices = args.slice(4).map(num => parseInt(num));
           
-          game.clearAllAnimations();
-          game.passCardSelection(cardTypes, cardIndices).then(() => {
-            setTimeout(() => game.getMainPlayer().passingSelection = false, rp.PASSCARD_ANIMATION_TIME + 500);
-          });
+            game.clearAllAnimations();
+            game.passCardSelection(direction, cardTypes, cardIndices).then(() => {
+              setTimeout(() => game.getMainPlayer().passingSelection = false, rp.PASSCARD_ANIMATION_TIME + 500);
+            });
+          }
           break;
         case "player-before":
           otherPlayerUUID = args[0];

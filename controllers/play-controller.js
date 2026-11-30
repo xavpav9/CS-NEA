@@ -100,6 +100,7 @@ function handleGame(ws) {
 
             const maxPlayerCount = gameInfo.max_player_count;
             if (!game.dealt && game.players.every(player => player.ws)) {
+              game.nextHand(0);
               game.deal();
             } else if (["start", "main"].includes(game.state)) {
               // Player already in running game, so send them the correct details to get back into the game.
@@ -137,11 +138,15 @@ function handleGame(ws) {
             }
 
             // Update cards serverside
+            let rawPassCardsDirection = game.handNumber % game.players.length;
+            let passCardsDirection;
+            if (rawPassCardsDirection === 0) passCardsDirection = 1; // Pass left
+            else if (rawPassCardsDirection === game.players.length - 1) passCardsDirection = 0;
+            else passCardsDirection = game.players.length-rawPassCardsDirection; // Pass this much right.
+
             for (const player of game.players) {
-              let previousPlayerIndex = player.index - 1;
-              if (previousPlayerIndex < 0) previousPlayerIndex += game.players.length;
+              let previousPlayerIndex = (player.index + passCardsDirection) % game.players.length;
               player.previousPlayer = game.players.find(p => p.index === previousPlayerIndex);
-              // TODO: Add functionality for the previous player to be anyone on the table.
 
               let cardToChangeToInx = 0; // Inx of the card that the current card is to be changed to
               for (let j = 0; j<player.cards.length; ++j) {
@@ -171,11 +176,17 @@ function handleGame(ws) {
                 }
               });
 
-              player.ws.send(`pass-cards ${player.previousPlayer.selectionCards.join(' ')} ${currentAllSelectionIndices.join(' ')}`);
+              player.ws.send(`pass-cards ${passCardsDirection} ${player.previousPlayer.selectionCards.join(' ')} ${currentAllSelectionIndices.join(' ')}`);
               player.ws.send("main");
               player.ws.send(`turn ${game.getTurnPlayer().uuid}`);
 
               ++i;
+            }
+
+            // Clear selection cards/indices
+            for (const player of game.players) {
+              player.selectionCards = [];
+              player.selectionIndices = [];
             }
           }
         }
@@ -273,6 +284,7 @@ function handleGame(ws) {
 
             if (handFinished) {
               // TODO: Manage hand end (including if there is a winner)
+              game.nextHand();
               
               // Calculate new scores
               for (const otherPlayer of game.players) {
@@ -301,7 +313,9 @@ function handleGame(ws) {
               }
               game.setState("end");
 
-              setTimeout(() => game.deal(), 10000); // TODO: Wait until every player is ready
+              setTimeout(() => {
+                game.deal();
+              }, 10000); // TODO: Wait until every player is ready instead
             }
           }
         }

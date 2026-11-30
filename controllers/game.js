@@ -58,6 +58,7 @@ class GameLogic {
     this.newestPlayerIndex = 0; // Index of player being added next
     this.turn = 0; // Who has current turn
     this.trickNumber = 0; // Current trick number of hand
+    this.handNumber = 0; // Current hand number of game
     this.startingTurn = 0; // Who started first
     this.heartsBroken = false;
 
@@ -83,22 +84,33 @@ class GameLogic {
 
     const cards = this.deck.cards.slice();
     for (const player of this.players) {
-      setTimeout(() => {
-        player.cards = cards.filter((card, inx) => inx % this.players.length === player.index);;
-        player.ws.send(`deal ${cards.length} ${player.cards.join(" ")}`);
-        player.ws.send("start");
-      }, 500);
+      player.cards = cards.filter((card, inx) => inx % this.players.length === player.index);;
+      player.ws.send(`deal ${cards.length} ${player.cards.join(" ")}`);
+      player.ws.send("start");
     }
 
     this.deck.empty();
     this.dealt = true;
     this.setState("start");
+
+    if (this.handNumber % this.players.length === this.players.length - 1) { // No passing cards this hand.
+      this.startingTurn = this.players.indexOf(this.players.find(player => player.cards.includes("2c")));
+      this.setState("main"); // Also sets pastAnimations to [].
+      this.nextTurn(this.startingTurn);
+      this.nextTrick(0);
+      for (const player of this.players) {
+        player.ws.send("pass-cards 0");
+        player.ws.send("main");
+        player.ws.send(`turn ${this.getTurnPlayer().uuid}`);
+      }
+    }
   }
 
   resetCards() {
     this.dealt = false;
     for (const player of this.players) player.cards = [];
     this.deck = new Deck();
+    this.deck.shuffle();
   }
 
   addPlayer(uuid, name, ws=null) {
@@ -247,6 +259,10 @@ class GameLogic {
 
   nextTrick(trickNumber=-1) {
     this.trickNumber = (trickNumber === -1) ? (this.trickNumber + 1) : trickNumber;
+  }
+
+  nextHand(handNumber=-1) {
+    this.handNumber = (handNumber === -1) ? (this.handNumber + 1) : handNumber;
   }
 
   getTurnPlayer() {

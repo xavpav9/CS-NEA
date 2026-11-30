@@ -302,7 +302,7 @@ class Game {
     return this.selectedCard;
   }
 
-  passCardSelection(cardTypes, cardIndices) {
+  passCardSelection(direction, cardTypes, cardIndices) {
     const cardsArr = [];
     const nextPlayerArr = [];
     const newCardInxsArr = []; // The indices of where the cards should go
@@ -310,7 +310,8 @@ class Game {
 
     // Collect destination data
     this.players.forEach((player, inx) => {
-      const nextPlayer = this.players[(inx + 1) % this.players.length];
+      const nextPlayerInx = (inx + (this.players.length - direction)) % this.players.length;
+      const nextPlayer = this.players[nextPlayerInx];
       const playerCardIndices = cardIndices.slice(inx*3, (inx+1)*3);
       const cards = player.cards.filter((card, cardInx) => playerCardIndices.includes(cardInx));
 
@@ -336,8 +337,8 @@ class Game {
       cardsArr.push(cards);
       nextPlayerArr.push(nextPlayer);
       newCardInxsArr.push(cardIndices.slice(
-        ((inx + 1) * 3) % cardIndices.length,
-        (((inx + 2) * 3) % cardIndices.length === 0) ? cardIndices.length : ((inx + 2) * 3) % cardIndices.length,
+        ((nextPlayerInx) * 3) % cardIndices.length,
+        (((nextPlayerInx + 1) * 3) % cardIndices.length === 0) ? cardIndices.length : ((nextPlayerInx + 1) * 3) % cardIndices.length,
       ));
       // cardIndices.slice will always take values 0->2, 3->5, 6->8 etc. However, if the second value is 0, then I instead want up to the end of the array.
 
