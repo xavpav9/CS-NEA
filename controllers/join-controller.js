@@ -33,10 +33,13 @@ async function postRoot(req, res) {
   //So, anybody could send a post request for a gameID at the exact correct time (before other correct users have sent theirs) and join a game they are not supposed to be in.
 
   if (gameID && req.session.user && table && table.ready) {
+    table.playerLeftCount++;
+    if (table.playerLeftCount === table.getPlayers().length) table.delete(); // Table is full.
+
     const userID = parseInt((req.session.userID) ? req.session.userID : 1);
     let gameInfo = await Game.getGameInfoByID(gameID);
 
-    if (!gameInfo) { // Game with this ID does not exist yet
+    if (!gameInfo) { // Game with this ID does not exist in database yet
       await Game.addGame(gameID, TABLE_SIZE, 0);
       gameInfo = await Game.getGameInfoByID(gameID);
     }
@@ -46,11 +49,10 @@ async function postRoot(req, res) {
     await GameUser.addGameUser(userID, gameID, existingGameUsers.length);
     console.log(`User '${req.session.user}' (${(userID !== 1) ? "" : "not "}signed in) connected to gameID ${gameID}.`);
 
+
     req.session.gameID = gameID;
     res.cookie("uuid", "");
     res.redirect(`/play/${gameID}`);
-
-    if (existingGameUsers.length + 1 === TABLE_SIZE) table.delete(); // Table is full.
   } else {
     res.redirect("/account");
   }
@@ -68,23 +70,70 @@ function generateGameID() {
 
 const websockets = [];
 
+function sendTable(table) {
+  table.ready = true;
+
+  // Delete and replace table
+  const newTable = new Table(generateGameID());
+  for (const otherWs of websockets) {
+    otherWs.send(`delete ${table.id}`);
+    otherWs.send(`new ${newTable.id}`);
+  }
+
+  // Send user to play webpage
+  for (const player of table.getPlayers()) {
+    player.send(`play ${table.id}`);
+  }
+
+  // Set up bots
+  if (table.players.length !== table.getPlayers().length) {
+    const game = new GameLogic(table.id);
+
+    for (const bot of table.getBots()) {
+      const newBot = game.addBot(bot.uuid, bot.name);
+      newBot.index = game.newestPlayerIndex;
+      game.newestPlayerIndex++;
+    }
+  }
+}
+
 function handleJoin(ws) {
   ws.send("connected");
   websockets.push(ws);
 
   ws.on("message", data => {
+    let gameID, table, name;
+
     const message = data.toString();
     const [command, ...args] = message.split(" ");
 
+    // console.log(command, args);
     switch (command) {
+      case "bot":
+        gameID = parseInt(args[0]);
+        table = Table.tables[gameID];
+
+        if (table) {
+          const bot = table.addBot("IAMBOT");
+
+          if (table.players.length === TABLE_SIZE) {
+            sendTable(table);
+          } else {
+            for (const otherWs of websockets) {
+              otherWs.send(`otherjoin ${gameID} ${bot.uuid} ${bot.name}`);
+            }
+          }
+        }
+        break;
       case "table":
-        const gameID = parseInt(args[0]);
-        const name = args[1];
-        const table = Table.tables[gameID] || new Table(gameID);
+        gameID = parseInt(args[0]);
+        name = args[1];
+        table = Table.tables[gameID] || new Table(gameID);
 
         if (gameID && name && !table.getPlayer(ws)) {
           const newPlayer = table.addPlayer(ws, name);
 
+          // Remove player from other tables
           for (const otherTable of Object.values(Table.tables)) {
             if (otherTable !== table) {
               const player = otherTable.getPlayer(ws);
@@ -99,18 +148,7 @@ function handleJoin(ws) {
           }
 
           if (table.players.length === TABLE_SIZE) {
-            table.ready = true;
-
-            const newTable = new Table(generateGameID());
-
-            for (const player of table.players) {
-              player.ws.send(`play ${gameID}`);
-            }
-
-            for (const otherWs of websockets) {
-              otherWs.send(`delete ${gameID}`);
-              otherWs.send(`new ${newTable.id}`);
-            }
+            sendTable(table);
           } else {
             ws.send(`join ${gameID} ${newPlayer.uuid}`);
             for (const otherWs of websockets) {
@@ -125,7 +163,7 @@ function handleJoin(ws) {
   ws.on("close", () => {
     for (const table of Object.values(Table.tables)) {
       const player = table.getPlayer(ws);
-      if (table.removePlayer(ws)) {
+      if (!table.ready && table.removePlayer(ws)) {
         for (const otherWs of websockets) {
           if (otherWs !== ws) otherWs.send(`otherremove ${table.id} ${player.uuid}`);
         }

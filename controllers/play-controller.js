@@ -1,6 +1,12 @@
 import GameLogic from "./game.js";
 import Game from "./../models/game.js";
 
+// TODO:
+//  - Allow bots to create and send animations (copy animation code from frontend)
+//  - Allow bots to play cards on their turn (e.g. if 3 bots 1 player, after the player turn, all 3 bots play off of that happening)
+//
+//  - Fix issues regarding players rejoining games after joining new games.
+
 async function get(req, res) {
   const gameID = req.params.gameID;
   const name = req.session.user;
@@ -13,7 +19,11 @@ async function get(req, res) {
 
 
   if (uuid.length) { // TODO: Breaks if you reload before a deal.
-    GameLogic.games[gameID].getPlayer(uuid).online = true;
+    const game = GameLogic.games[gameID];
+    if (game) {
+      const player = game.getPlayer(uuid);
+      if (player) player.online = true;
+    }
   } else if (gameID && name) {
     uuid = crypto.randomUUID();
     res.cookie("uuid", uuid);
@@ -53,9 +63,9 @@ function handleGame(ws) {
           player.selectionIndices = [];
           game.clearPlayerPastAnimations(player);
 
-          for (const otherPlayer of game.players) {
+          for (const otherPlayer of game.getPlayers()) {
             if (otherPlayer !== player) {
-              otherPlayer.ws.send(`player-leave ${player.uuid}`);
+              otherPlayer.send(`player-leave ${player.uuid}`);
             }
           }
         }
@@ -70,11 +80,17 @@ function handleGame(ws) {
           const gameInfo = await Game.getGameInfoByID(gameID);
           const newPlayer = game.getPlayer(uuid);
 
+          if (!newPlayer) break; // TODO: If so, something has gone wrong.
+
+          newPlayer.joined = true;
+          newPlayer.online = true;
+          newPlayer.bot = false;
+
           if (newPlayer && gameInfo && game) {
             const playerReload = Boolean(newPlayer.ws); // Whether the player has reloaded the page or pressed refresh button.
             newPlayer.ws = ws;
 
-            newPlayer.ws.send(`score ${newPlayer.score}`);
+            newPlayer.send(`score ${newPlayer.score}`);
             
             if (!playerReload) {
               newPlayer.index = game.newestPlayerIndex;
@@ -83,13 +99,13 @@ function handleGame(ws) {
 
             const playerBefores = [];
             for (const otherPlayer of game.players.sort((a, b) => a.index - b.index)) {
-              if (otherPlayer.ws && otherPlayer !== newPlayer) {
+              if (otherPlayer.joined && otherPlayer !== newPlayer) {
                 // Send newPlayer.ws player order information
                 if (otherPlayer.index < newPlayer.index) playerBefores.push(otherPlayer); // These need to be sent in reverse order (player-before adds player to start, so first needs to be sent last).
                 else ws.send(`player-after ${otherPlayer.uuid} ${otherPlayer.name} ${otherPlayer.score}`);
 
                 // If newPlayer is new (not a reload) send otherPlayer.ws player order information
-                if (!playerReload) otherPlayer.ws.send(`player-after ${newPlayer.uuid} ${newPlayer.name} ${otherPlayer.score}`);
+                if (!playerReload) otherPlayer.send(`player-after ${newPlayer.uuid} ${newPlayer.name} ${otherPlayer.score}`);
               }
             }
 
@@ -99,9 +115,10 @@ function handleGame(ws) {
             }
 
             const maxPlayerCount = gameInfo.max_player_count;
-            if (!game.dealt && game.players.every(player => player.ws)) {
+            if (!game.dealt && game.players.every(player => player.joined)) {
               game.nextHand(0);
               game.deal();
+              game.selectBotCards();
             } else if (["start", "main"].includes(game.state)) {
               // Player already in running game, so send them the correct details to get back into the game.
               const numsOfCards = game.players.map(player => player.cards.length);
@@ -118,7 +135,7 @@ function handleGame(ws) {
                 }
               }
 
-              if (game.state === "main") newPlayer.ws.send(`turn ${game.getTurnPlayer().uuid}`);
+              if (game.state === "main") newPlayer.send(`turn ${game.getTurnPlayer().uuid}`);
             }
 
             ws.send(`animation-backlog ${JSON.stringify(game.pastAnimations)}`);
@@ -176,9 +193,9 @@ function handleGame(ws) {
                 }
               });
 
-              player.ws.send(`pass-cards ${passCardsDirection} ${player.previousPlayer.selectionCards.join(' ')} ${currentAllSelectionIndices.join(' ')}`);
-              player.ws.send("main");
-              player.ws.send(`turn ${game.getTurnPlayer().uuid}`);
+              player.send(`pass-cards ${passCardsDirection} ${player.previousPlayer.selectionCards.join(' ')} ${currentAllSelectionIndices.join(' ')}`);
+              player.send("main");
+              player.send(`turn ${game.getTurnPlayer().uuid}`);
 
               ++i;
             }
@@ -200,9 +217,9 @@ function handleGame(ws) {
 
           game.pastAnimations.push([animationJSON, playerUUID, mappedCardInx]);
 
-          for (const otherPlayer of game.players) {
+          for (const otherPlayer of game.getPlayers()) {
             if (otherPlayer.ws !== ws) {
-              otherPlayer.ws.send(`card-animation ${animationJSON} ${playerUUID} ${mappedCardInx}`);
+              otherPlayer.send(`card-animation ${animationJSON} ${playerUUID} ${mappedCardInx}`);
             }
           }
         }
@@ -212,9 +229,9 @@ function handleGame(ws) {
         if (game) {
           const animationID = parseInt(args[0]);
           const player = game.getPlayer(ws);
-          for (const otherPlayer of game.players) {
+          for (const otherPlayer of game.getPlayers()) {
             if (otherPlayer !== player) {
-              otherPlayer.ws.send(`card-animation-reverse ${animationID}`);
+              otherPlayer.send(`card-animation-reverse ${animationID}`);
             }
           }
         }
@@ -225,9 +242,9 @@ function handleGame(ws) {
           const animationID = parseInt(args[0]);
           const player = game.getPlayer(ws);
           game.removePastAnimation(animationID);
-          for (const otherPlayer of game.players) {
+          for (const otherPlayer of game.getPlayers()) {
             if (otherPlayer !== player) {
-              otherPlayer.ws.send(`card-animation-remove ${animationID}`);
+              otherPlayer.send(`card-animation-remove ${animationID}`);
             }
           }
         }
@@ -261,19 +278,19 @@ function handleGame(ws) {
               game.startingTurn = game.players.indexOf(trickWinner);
             }
 
-            for (const otherPlayer of game.players) {
+            for (const otherPlayer of game.getPlayers()) {
               if (otherPlayer === player) {
                 ws.send(`play-card ${player.uuid} ${cardType} ${cardInx}`);
               } else {
-                otherPlayer.ws.send(`play-card ${player.uuid} ${cardType} ${mappedCardInx}`);
+                otherPlayer.send(`play-card ${player.uuid} ${cardType} ${mappedCardInx}`);
               }
 
               if (trickFinished) {
-                otherPlayer.ws.send(`trick ${trickWinner.uuid}`);
+                otherPlayer.send(`trick ${trickWinner.uuid}`);
               }
 
               if (!handFinished) {
-                otherPlayer.ws.send(`turn ${game.getTurnPlayer().uuid}`);
+                otherPlayer.send(`turn ${game.getTurnPlayer().uuid}`);
               }
             }
 
@@ -308,7 +325,7 @@ function handleGame(ws) {
 
               // Send hand end information
               for (const otherPlayer of game.players) {
-                otherPlayer.ws.send(`hand-end ${game.players.map(p => p.score).join(" ")}`);
+                otherPlayer.send(`hand-end ${game.players.map(p => p.score).join(" ")}`);
                 game.resetCards();
               }
               game.setState("end");
@@ -330,11 +347,13 @@ function handleGame(ws) {
 
       player.selectionCards = [];
       player.selectionIndices = [];
+      player.online = false;
+      player.bot = true;
       game.clearPlayerPastAnimations(player);
 
-      for (const otherPlayer of game.players) {
+      for (const otherPlayer of game.getPlayers()) {
         if (otherPlayer !== player) {
-          otherPlayer.ws.send(`player-leave ${player.uuid}`);
+          otherPlayer.send(`player-leave ${player.uuid}`);
         }
       }
     }

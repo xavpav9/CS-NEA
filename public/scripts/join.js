@@ -33,7 +33,7 @@ const DomHandler = (function() {
 
   function deleteTable(gameID) {
     const tables = [...document.querySelectorAll(".table")];
-    const table = tables.find(table => table.dataset.gameid);
+    const table = tables.find(table => table.dataset.gameid === gameID);
     if (table) {
       table.remove();
       const index = updateTableIndices();
@@ -76,6 +76,7 @@ const WebsocketHandler = (function() {
 
   let name = document.cookie.split(";").map(cookie => cookie.trim().split("=")).find(keyVal => keyVal[0] === "user")[1];
   let uuid = null;
+  let gameID = null;
 
   websocket.addEventListener("open", () => {
     connected = true;
@@ -84,7 +85,7 @@ const WebsocketHandler = (function() {
   });
 
   websocket.addEventListener("message", evt => {
-    let gameID, otherPlayerUUID, otherPlayerName;
+    let otherGameID, otherPlayerUUID, otherPlayerName;
 
     const [command, ...args] = evt.data.split(" ");
     console.log(command, args);
@@ -103,52 +104,62 @@ const WebsocketHandler = (function() {
         DomHandler.addPlayer(gameID, uuid, name, true);
         break;
       case "otherjoin":
-        gameID = parseInt(args[0]);
+        otherGameID = parseInt(args[0]);
         otherPlayerUUID = args[1];
         otherPlayerName = args[2];
 
-        DomHandler.addPlayer(gameID, otherPlayerUUID, otherPlayerName, false);
+        DomHandler.addPlayer(otherGameID, otherPlayerUUID, otherPlayerName, false);
         // UI to show table join (other player)
         break;
       case "remove":
         // UI to show table leave (current player)
-        gameID = parseInt(args[0]);
+        otherGameID = parseInt(args[0]);
+        gameID = null;
 
-        DomHandler.removePlayer(gameID, uuid);
+        DomHandler.removePlayer(otherGameID, uuid);
         break;
       case "otherremove":
         // UI to show table leave (other player)
-        gameID = parseInt(args[0]);
+        otherGameID = parseInt(args[0]);
         otherPlayerUUID = args[1];
 
-        DomHandler.removePlayer(gameID, otherPlayerUUID);
+        DomHandler.removePlayer(otherGameID, otherPlayerUUID);
         break;
       case "delete":
-        gameID = parseInt(args[0]);
+        otherGameID = parseInt(args[0]);
 
-        DomHandler.deleteTable(gameID);
+        DomHandler.deleteTable(otherGameID);
         break;
       case "new":
-        gameID = parseInt(args[0]);
+        otherGameID = parseInt(args[0]);
 
-        DomHandler.newTable(gameID);
+        DomHandler.newTable(otherGameID);
     }
   });
 
-  function joinGame(gameID) {
+  function joinGame(otherGameID) {
+    gameID = otherGameID;
     if (connected) {
       websocket.send(`table ${gameID} ${name}`);
     }
   }
 
+  function addBot() {
+    if (connected) {
+      websocket.send(`bot ${gameID}`);
+    }
+  }
+
   return {
     joinGame,
+    addBot,
   };
 })();
 
 const JoinManager = (function() {
   const joinBtns = document.querySelectorAll(".join-btn");
   const form = document.querySelector("#join-form");
+  const addBotBtn = document.querySelector("#add-bot");
 
   form.addEventListener("submit", evt => {
     if (evt.isTrusted) evt.preventDefault();
@@ -158,6 +169,10 @@ const JoinManager = (function() {
     joinBtn.addEventListener("click", evt => {
       WebsocketHandler.joinGame(joinBtn.dataset.gameid);
     });
+  });
+
+  addBotBtn.addEventListener("click", evt => {
+    WebsocketHandler.addBot();
   });
 
   return {};

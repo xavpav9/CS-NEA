@@ -1,8 +1,12 @@
 class Player {
   constructor(ws, uuid, name) {
-    this.ws = ws;
+    this.ws = ws; // ws=false means it is a bot
     this.uuid = uuid;
     this.name = name;
+  }
+
+  send(message) {
+    if (this.ws) this.ws.send(message);
   }
 }
 
@@ -10,6 +14,8 @@ class Table {
   constructor(id) {
     this.id = id;
     this.players = [];
+    this.playerLeftCount = 0; // Number of players who have left the table to join the game (with same id).
+    this.ready = false; // Whether the table is currently being sent to a game
 
     Table.tables[id] = this;
   }
@@ -25,6 +31,12 @@ class Table {
     }
   }
 
+  addBot(name) {
+    const bot = new Player(false, crypto.randomUUID(), name);
+    this.players.push(bot);
+    return bot;
+  }
+
   removePlayer(ws) {
     if (this.players.map(player => player.ws).includes(ws)) {
       this.players.splice(this.players.map(player => player.ws).indexOf(ws), 1);
@@ -35,6 +47,14 @@ class Table {
   getPlayer(ws) {
     const player = this.players.find(player => player.ws === ws);
     return (player) ? player : false;
+  }
+
+  getPlayers() {
+    return this.players.filter(player => player.ws); // For bots, ws=false.
+  }
+
+  getBots() {
+    return this.players.filter(player => !player.ws); // For bots, ws=false.
   }
 
   delete() {

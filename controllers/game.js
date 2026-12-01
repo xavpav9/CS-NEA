@@ -1,8 +1,9 @@
 class Player {
-  constructor(uuid, ws, name) {
+  constructor(uuid, ws, name, bot=false) {
     this.ws = ws;
     this.uuid = uuid;
     this.name = name;
+    this.bot = bot; // Whether the player is a bot.
     this.index = null; // Index in game order
     this.score = 0;
     this.selectionCards = [];
@@ -11,8 +12,17 @@ class Player {
     this.discard = []; // The discard card types (first index = bottom of pile)
     this.tricks = []; // The tricks won for a hand (up to 13)
     this.online = true; // If the player disconnects
-    this.turn = false;
+    this.turn = false; // If it is this player's turn
+    this.joined = bot; // Whether the player has joined the game yet (bots always joined)
     this.previousPlayer = null; // The player who is passing their cards to this player.
+  }
+
+  send(message) {
+    if (this.ws) this.ws.send(message);
+    else {
+      // TODO: Handle commands appropriately for bots
+      const [command, ...args] = message.split(" ");
+    }
   }
 }
 
@@ -85,8 +95,8 @@ class GameLogic {
     const cards = this.deck.cards.slice();
     for (const player of this.players) {
       player.cards = cards.filter((card, inx) => inx % this.players.length === player.index);;
-      player.ws.send(`deal ${cards.length} ${player.cards.join(" ")}`);
-      player.ws.send("start");
+      player.send(`deal ${cards.length} ${player.cards.join(" ")}`);
+      player.send("start");
     }
 
     this.deck.empty();
@@ -99,9 +109,9 @@ class GameLogic {
       this.nextTurn(this.startingTurn);
       this.nextTrick(0);
       for (const player of this.players) {
-        player.ws.send("pass-cards 0");
-        player.ws.send("main");
-        player.ws.send(`turn ${this.getTurnPlayer().uuid}`);
+        player.send("pass-cards 0");
+        player.send("main");
+        player.send(`turn ${this.getTurnPlayer().uuid}`);
       }
     }
   }
@@ -120,6 +130,23 @@ class GameLogic {
       this.players.push(player);
       return player;
     }
+  }
+
+  addBot(uuid, name) {
+    if (this.players.map(player => player.uuid).includes(uuid)) return false;
+    else {
+      const bot = new Player(uuid, false, name, true);
+      this.players.push(bot);
+      return bot;
+    }
+  }
+
+  getPlayers() {
+    return this.players.filter(player => !player.bot);
+  }
+
+  getBots() {
+    return this.players.filter(player => player.bot);
   }
 
   removePlayer(ws) {
@@ -218,6 +245,25 @@ class GameLogic {
       }
     }
     return discardCards;
+  }
+
+  selectBotCards() {
+    for (const bot of this.getBots()) {
+      const selectionCards = [];
+      const selectionIndices = [];
+      for (let i=0; i<3; ++i) {
+        let cardInx, cardType;
+        do {
+          cardInx = Math.floor(Math.random() * bot.cards.length);
+          cardType = bot.cards[cardInx];
+        } while (selectionCards.includes(cardType));
+
+        selectionCards.push(cardType);
+        selectionIndices.push(cardInx);
+      }
+      bot.selectionCards = selectionCards;
+      bot.selectionIndices = selectionIndices;
+    }
   }
 
   static getGameFromPlayer(identification) {
