@@ -138,7 +138,7 @@ const WebsocketHandler = (function() {
     DomHandler.addPlayer("back", uuid, name, score);
 
     websocket.addEventListener("message", evt => {
-      let otherPlayerUUID, otherPlayerName, otherPlayerScore, animationJSON, cardInx, animationID, cardType, cardTypes, mainPlayer, player, cardIndices;
+      let otherPlayerUUID, otherPlayerName, otherPlayerScore, animationJSON, cardInx, cardInxs, animationID, cardType, cardTypes, mainPlayer, player, cardIndices, botUUID, bot, animations;
       const [command, ...args] = evt.data.split(" ");
 
       console.log(command, args);
@@ -239,6 +239,23 @@ const WebsocketHandler = (function() {
 
           player = game.getPlayer(otherPlayerUUID);
           setTimeout(() => game.moveDiscardsToTrick(player), rp.PLAY_ANIMATION_TIME + 50);
+          break;
+        case "bot-selection":
+          botUUID = args[0];
+          cardInxs = args.slice(1, 4).map(val => parseInt(val));
+
+          bot = game.getPlayer(botUUID);
+          animations = cardInxs.map(() => game.makeCardStartAnimation());
+
+          if (game.dealt) {
+            for (let i=0; i<cardInxs.length; ++i) {
+              game.setCardAnimation(animations[i], botUUID, cardInxs[i]);
+            }
+          } else {
+            for (let i=0; i<cardInxs.length; ++i) {
+              game.animationBacklog.push(["normal", JSON.stringify(animations[i]), botUUID, cardInxs[i]]);
+            }
+          }
           break;
         case "card-animation":
           animationJSON = args.slice(0, -2).join(" ");

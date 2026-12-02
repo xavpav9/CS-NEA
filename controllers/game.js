@@ -266,6 +266,17 @@ class GameLogic {
     }
   }
 
+  sendBotSelectionAnimation() {
+    for (const bot of this.getBots()) {
+      if (bot.selectionIndices.length === 3) {
+        const mappedCardInxs = bot.selectionIndices.map(cardInx => this.mapIndex(cardInx, bot.cards.length));
+        for (const otherPlayer of this.getPlayers()) {
+          otherPlayer.send(`bot-selection ${bot.uuid} ${mappedCardInxs.join(" ")}`);
+        }
+      }
+    }
+  }
+
   static getGameFromPlayer(identification) {
     for (const gameID in GameLogic.games) {
       let game = GameLogic.games[gameID];

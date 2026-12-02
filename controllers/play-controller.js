@@ -139,6 +139,7 @@ function handleGame(ws) {
             }
 
             ws.send(`animation-backlog ${JSON.stringify(game.pastAnimations)}`);
+            if (game.dealt && game.state === "start") game.sendBotSelectionAnimation(); // Must send after animation-backlog, otherwise it gets cleared.
           }
         }
         break;

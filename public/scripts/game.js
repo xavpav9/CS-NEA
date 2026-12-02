@@ -168,6 +168,10 @@ class Game {
     this.deck.setPlayerCards(mainPlayerIndex, this.players.length, cards);
   }
 
+  makeCardStartAnimation() {
+    return new Animation("upstick", 0); // Used for bot animations in start state
+  }
+
   setCardAnimation(animationObj, playerUUID, cardInx) {
     const player = this.players.find(player => player.uuid === playerUUID);
     const animation = Animation.createAnimation(animationObj);
