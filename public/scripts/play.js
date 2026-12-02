@@ -362,6 +362,8 @@ const WebsocketHandler = (function() {
             game.removeCards();
             game.removeTricks();
             game.createPickupPile(true);
+
+            websocket.send("ready-for-redeal");
           }, rp.PLAY_ANIMATION_TIME + rp.DISCARDTOTRICK_ANIMATION_TIME + 500);
       }
     });

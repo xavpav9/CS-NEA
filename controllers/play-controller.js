@@ -2,10 +2,7 @@ import GameLogic from "./game.js";
 import Game from "./../models/game.js";
 
 // TODO:
-//  - Allow bots to create and send animations (copy animation code from frontend)
-//  - Allow bots to play cards on their turn (e.g. if 3 bots 1 player, after the player turn, all 3 bots play off of that happening)
-//
-//  - Fix issues regarding players rejoining games after joining new games.
+//  - Fix issues regarding players rejoining games after joining new games, or joining running games that they are not a part of or even just joining a game which does not exist.
 
 async function get(req, res) {
   const gameID = req.params.gameID;
@@ -80,7 +77,7 @@ function handleGame(ws) {
           const gameInfo = await Game.getGameInfoByID(gameID);
           const newPlayer = game.getPlayer(uuid);
 
-          if (!newPlayer) break; // TODO: If so, something has gone wrong.
+          if (!newPlayer) break; // If so, something has gone wrong!
 
           newPlayer.joined = true;
           newPlayer.online = true;
@@ -157,9 +154,9 @@ function handleGame(ws) {
             // Update cards serverside
             let rawPassCardsDirection = game.handNumber % game.players.length;
             let passCardsDirection;
-            if (rawPassCardsDirection === 0) passCardsDirection = 1; // Pass left
+            if (rawPassCardsDirection === 0) passCardsDirection = 1; // Pass right
             else if (rawPassCardsDirection === game.players.length - 1) passCardsDirection = 0;
-            else passCardsDirection = game.players.length-rawPassCardsDirection; // Pass this much right.
+            else passCardsDirection = game.players.length-rawPassCardsDirection; // Pass this much left.
 
             for (const player of game.players) {
               let previousPlayerIndex = (player.index + passCardsDirection) % game.players.length;
@@ -262,7 +259,15 @@ function handleGame(ws) {
 
           const success = game.playCard(player, cardType, cardInx);
 
-          if (success) setTimeout(() => game.playBotTurns(), 500); 
+          if (success) setTimeout(() => game.playBotTurns(), 200); 
+        }
+        break;
+      case "ready-for-redeal":
+        game = GameLogic.getGameFromPlayer(ws);
+
+        if (game) {
+          const player = game.getPlayer(ws);
+          player.readyForRedeal = true;
         }
         break;
     }

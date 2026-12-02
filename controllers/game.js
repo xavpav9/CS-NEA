@@ -15,6 +15,7 @@ class Player {
     this.turn = false; // If it is this player's turn
     this.joined = bot; // Whether the player has joined the game yet (bots always joined)
     this.previousPlayer = null; // The player who is passing their cards to this player.
+    this.readyForRedeal = true; // Whether they are ready for the cards to be redealt (not used for bots)
   }
 
   send(message) {
@@ -182,18 +183,25 @@ class GameLogic {
           }
 
           otherPlayer.score += score;
+          otherPlayer.readyForRedeal = false;
         }
 
         // Send hand end information
         for (const otherPlayer of this.players) {
           otherPlayer.send(`hand-end ${this.players.map(p => p.score).join(" ")}`);
-          this.resetCards();
         }
+        this.resetCards();
         this.setState("end");
 
-        setTimeout(() => {
-          this.deal();
-        }, 10000); // TODO: Wait until every player is ready instead
+
+        // Redeal
+
+        const redealCards = () => {
+          if (this.getPlayers().every(p => p.readyForRedeal)) this.deal();
+          else setTimeout(() => redealCards(), 500);
+        }
+
+        redealCards();
       }
     }
 

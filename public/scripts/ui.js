@@ -2,8 +2,8 @@ import {m3, m4, v3} from "./linear-algebra.js";
 import {Node, Animation} from "./objects.js";
 
 const rp = { // Rendering Parameters
-  ANGLE_SEPARATION: Math.PI/34, // Separation of cards on circle around player.
-  CARD_DIST: 18, // Radius of circle which cards lie on from the player.
+  ANGLE_SEPARATION: Math.PI/32, // Separation of cards on circle around player.
+  CARD_DIST: 20, // Radius of circle which cards lie on from the player.
   DIP: -5, // How far cards are below line-of-sight of player.
 
   TRICK_COLUMN_SEPARATION: 0.35,
@@ -157,7 +157,7 @@ class Scene {
 
       for (let i=((start + 1)%playerCount); i!=start; i=(i+1)%playerCount) {
         // Multiply position by rotation matrix
-        const angle = 2 * count * Math.PI / playerCount
+        const angle = -2 * count * Math.PI / playerCount; // negative so that play is clockwise
         const matrix = m4.pitchRotation(angle);
         const position = this.cameraPosition.concat(0).map((val, inx, arr) => {
           return arr.reduce((acc, cur, row) => {
