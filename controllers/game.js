@@ -113,6 +113,136 @@ class GameLogic {
         player.send("main");
         player.send(`turn ${this.getTurnPlayer().uuid}`);
       }
+    } else {
+      this.selectBotCards();
+    }
+  }
+
+  playCard(player, cardType, cardInx) {
+    const mappedCardInx = this.mapIndex(cardInx, player.cards.length); // Map before any cards are removed from player.
+
+    if (player.turn && player.cards.includes(cardType)) {
+      if (!this.isCardPlayable(cardType, player)) return false; // If card is not valid.
+      if (GameLogic.getCardInfo(cardType).suit === "h") this.heartsBroken = true;
+
+      this.nextTurn();
+      player.cards.splice(player.cards.indexOf(cardType), 1);
+      player.discard.push(cardType);
+
+      const trickFinished = (this.turn === this.startingTurn);
+      const trickWinner = this.getTrickWinner();
+      const handFinished = this.players.every(p => p.cards.length === 0);
+
+      if (trickFinished && !handFinished) {
+        this.nextTurn(this.players.indexOf(trickWinner));
+        this.nextTrick();
+        this.startingTurn = this.players.indexOf(trickWinner);
+      }
+
+      for (const otherPlayer of this.getPlayers()) {
+        if (otherPlayer === player) {
+          player.send(`play-card ${player.uuid} ${cardType} ${cardInx}`);
+        } else {
+          otherPlayer.send(`play-card ${player.uuid} ${cardType} ${mappedCardInx}`);
+        }
+
+        if (trickFinished) {
+          otherPlayer.send(`trick ${trickWinner.uuid}`);
+        }
+
+        if (!handFinished) {
+          otherPlayer.send(`turn ${this.getTurnPlayer().uuid}`);
+        }
+      }
+
+      if (trickFinished) {
+        const trickCards = this.clearDiscards();
+        trickWinner.tricks.push(trickCards);
+      }
+
+      if (handFinished) {
+        // TODO: Manage hand end (including if there is a winner)
+        this.nextHand();
+
+        // Calculate new scores
+        for (const otherPlayer of this.players) {
+          let score = 0;
+          for (const card of otherPlayer.tricks.reduce((acc, trick) => acc.concat(trick), [])) {
+            if (GameLogic.getCardInfo(card).suit === "h") score += 1;
+            else if (card === "qs") score += 13;
+          }
+          otherPlayer.tricks = []; // Clear tricks
+          otherPlayer.discard = []; // Clear discard just in case
+
+          if (score === 26) { // Shoot the Moon
+            for (const notOtherPlayer of this.players) {
+              if (otherPlayer !== notOtherPlayer) notOtherPlayer.score += 26;
+            }
+            break;
+          }
+
+          otherPlayer.score += score;
+        }
+
+        // Send hand end information
+        for (const otherPlayer of this.players) {
+          otherPlayer.send(`hand-end ${this.players.map(p => p.score).join(" ")}`);
+          this.resetCards();
+        }
+        this.setState("end");
+
+        setTimeout(() => {
+          this.deal();
+        }, 10000); // TODO: Wait until every player is ready instead
+      }
+    }
+
+    return true;
+  }
+
+  playBotTurns() { // Plays all bot turns until current player is not a bot.
+    const bot = this.getTurnPlayer();
+    if (bot.bot) {
+      setTimeout(() => {
+        let cardInx = 0;
+        let cardType = bot.cards[cardInx];
+        let success = false;
+        while (cardInx < bot.cards.length && !(success = this.playCard(bot, cardType, cardInx))) {
+          cardInx++;
+          cardType = bot.cards[cardInx];
+        }
+        if (success) this.playBotTurns();
+      }, 1000);
+    }
+  }
+
+  selectBotCards() {
+    for (const bot of this.getBots()) {
+      const selectionCards = [];
+      const selectionIndices = [];
+      for (let i=0; i<3; ++i) {
+        let cardInx, cardType;
+        do {
+          cardInx = Math.floor(Math.random() * bot.cards.length);
+          cardType = bot.cards[cardInx];
+        } while (selectionCards.includes(cardType));
+
+        selectionCards.push(cardType);
+        selectionIndices.push(cardInx);
+      }
+      bot.selectionCards = selectionCards;
+      bot.selectionIndices = selectionIndices;
+    }
+  }
+
+  sendBotSelectionAnimation() {
+    for (const bot of this.getBots()) {
+      if (bot.selectionIndices.length === 3) {
+        const mappedCardInxs = bot.selectionIndices.map(cardInx => this.mapIndex(cardInx, bot.cards.length));
+        for (const otherPlayer of this.getPlayers()) {
+          otherPlayer.send(`bot-selection ${bot.uuid} ${mappedCardInxs.join(" ")}`);
+        }
+      }
     }
   }
 
@@ -245,36 +375,6 @@ class GameLogic {
       }
     }
     return discardCards;
-  }
-
-  selectBotCards() {
-    for (const bot of this.getBots()) {
-      const selectionCards = [];
-      const selectionIndices = [];
-      for (let i=0; i<3; ++i) {
-        let cardInx, cardType;
-        do {
-          cardInx = Math.floor(Math.random() * bot.cards.length);
-          cardType = bot.cards[cardInx];
-        } while (selectionCards.includes(cardType));
-
-        selectionCards.push(cardType);
-        selectionIndices.push(cardInx);
-      }
-      bot.selectionCards = selectionCards;
-      bot.selectionIndices = selectionIndices;
-    }
-  }
-
-  sendBotSelectionAnimation() {
-    for (const bot of this.getBots()) {
-      if (bot.selectionIndices.length === 3) {
-        const mappedCardInxs = bot.selectionIndices.map(cardInx => this.mapIndex(cardInx, bot.cards.length));
-        for (const otherPlayer of this.getPlayers()) {
-          otherPlayer.send(`bot-selection ${bot.uuid} ${mappedCardInxs.join(" ")}`);
-        }
-      }
-    }
   }
 
   static getGameFromPlayer(identification) {

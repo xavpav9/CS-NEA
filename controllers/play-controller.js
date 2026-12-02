@@ -118,7 +118,6 @@ function handleGame(ws) {
             if (!game.dealt && game.players.every(player => player.joined)) {
               game.nextHand(0);
               game.deal();
-              game.selectBotCards();
             } else if (["start", "main"].includes(game.state)) {
               // Player already in running game, so send them the correct details to get back into the game.
               const numsOfCards = game.players.map(player => player.cards.length);
@@ -206,6 +205,8 @@ function handleGame(ws) {
               player.selectionCards = [];
               player.selectionIndices = [];
             }
+
+            setTimeout(() => game.playBotTurns(), 2000);
           }
         }
         break;
@@ -259,83 +260,9 @@ function handleGame(ws) {
           const cardType = args[0];
           const cardInx = args[1];
 
-          const mappedCardInx = game.mapIndex(cardInx, player.cards.length); // Map before any cards are removed from player.
-          
-          if (player.turn && player.cards.includes(cardType)) {
-            if (!game.isCardPlayable(cardType, player)) break; // If card is not valid.
-            if (GameLogic.getCardInfo(cardType).suit === "h") game.heartsBroken = true;
+          const success = game.playCard(player, cardType, cardInx);
 
-            game.nextTurn();
-            player.cards.splice(player.cards.indexOf(cardType), 1);
-            player.discard.push(cardType);
-
-            const trickFinished = (game.turn === game.startingTurn);
-            const trickWinner = game.getTrickWinner();
-            const handFinished = game.players.every(p => p.cards.length === 0);
-
-            if (trickFinished && !handFinished) {
-              game.nextTurn(game.players.indexOf(trickWinner));
-              game.nextTrick();
-              game.startingTurn = game.players.indexOf(trickWinner);
-            }
-
-            for (const otherPlayer of game.getPlayers()) {
-              if (otherPlayer === player) {
-                ws.send(`play-card ${player.uuid} ${cardType} ${cardInx}`);
-              } else {
-                otherPlayer.send(`play-card ${player.uuid} ${cardType} ${mappedCardInx}`);
-              }
-
-              if (trickFinished) {
-                otherPlayer.send(`trick ${trickWinner.uuid}`);
-              }
-
-              if (!handFinished) {
-                otherPlayer.send(`turn ${game.getTurnPlayer().uuid}`);
-              }
-            }
-
-            if (trickFinished) {
-              const trickCards = game.clearDiscards();
-              trickWinner.tricks.push(trickCards);
-            }
-
-            if (handFinished) {
-              // TODO: Manage hand end (including if there is a winner)
-              game.nextHand();
-              
-              // Calculate new scores
-              for (const otherPlayer of game.players) {
-                let score = 0;
-                for (const card of otherPlayer.tricks.reduce((acc, trick) => acc.concat(trick), [])) {
-                  if (GameLogic.getCardInfo(card).suit === "h") score += 1;
-                  else if (card === "qs") score += 13;
-                }
-                otherPlayer.tricks = []; // Clear tricks
-                otherPlayer.discard = []; // Clear discard just in case
-
-                if (score === 26) { // Shoot the Moon
-                  for (const notOtherPlayer of game.players) {
-                    if (otherPlayer !== notOtherPlayer) notOtherPlayer.score += 26;
-                  }
-                  break;
-                }
-
-                otherPlayer.score += score;
-              }
-
-              // Send hand end information
-              for (const otherPlayer of game.players) {
-                otherPlayer.send(`hand-end ${game.players.map(p => p.score).join(" ")}`);
-                game.resetCards();
-              }
-              game.setState("end");
-
-              setTimeout(() => {
-                game.deal();
-              }, 10000); // TODO: Wait until every player is ready instead
-            }
-          }
+          if (success) setTimeout(() => game.playBotTurns(), 500); 
         }
         break;
     }

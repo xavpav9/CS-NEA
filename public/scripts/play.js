@@ -238,7 +238,7 @@ const WebsocketHandler = (function() {
           otherPlayerUUID = args[0];
 
           player = game.getPlayer(otherPlayerUUID);
-          setTimeout(() => game.moveDiscardsToTrick(player), rp.PLAY_ANIMATION_TIME + 50);
+          setTimeout(() => game.moveDiscardsToTrick(player), rp.PLAY_ANIMATION_TIME + 250);
           break;
         case "bot-selection":
           botUUID = args[0];
