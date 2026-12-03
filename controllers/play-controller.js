@@ -156,7 +156,7 @@ function handleGame(ws) {
             let rawPassCardsDirection = game.handNumber % game.players.length;
             let passCardsDirection;
             if (rawPassCardsDirection === 0) passCardsDirection = 1; // Pass right
-            else if (rawPassCardsDirection === game.players.length - 1) passCardsDirection = 0;
+            else if (rawPassCardsDirection === game.players.length - 1) passCardsDirection = 0; // No passing
             else passCardsDirection = game.players.length-rawPassCardsDirection; // Pass this much left.
 
             for (const player of game.players) {
@@ -260,7 +260,7 @@ function handleGame(ws) {
 
           const success = game.playCard(player, cardType, cardInx);
 
-          if (success) setTimeout(() => game.playBotTurns(), 200); 
+          if (success) game.playBotTurns(); 
         }
         break;
       case "ready-for-redeal":

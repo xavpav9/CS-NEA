@@ -1,3 +1,5 @@
+const TIME_BETWEEN_BOT_TURNS = 1200;
+
 class Player {
   constructor(uuid, ws, name, bot=false) {
     this.ws = ws;
@@ -114,6 +116,8 @@ class GameLogic {
         player.send("main");
         player.send(`turn ${this.getTurnPlayer().uuid}`);
       }
+
+      setTimeout(() => this.playBotTurns(), 2000);
     } else {
       this.selectBotCards();
     }
@@ -222,7 +226,7 @@ class GameLogic {
           cardType = bot.cards[cardInx];
         }
         if (success) this.playBotTurns();
-      }, 1000);
+      }, TIME_BETWEEN_BOT_TURNS);
     }
   }
 

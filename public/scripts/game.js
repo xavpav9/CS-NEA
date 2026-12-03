@@ -66,9 +66,6 @@ class Game {
         player.removeCard(player.cards[0], false);
       }
 
-      player.tricks = [];
-      player.discard = null;
-
       this.scene.removePlayer(player); // MainPlayer should be readded by whatever called this function
     }
 
@@ -95,12 +92,20 @@ class Game {
       this.scene.removeTrick(trick);
       // These have no rendered model. (Model only has a node in the scene graph).
     }
+
+    for (const player of this.players) {
+      player.tricks = [];
+    }
   }
 
   removeDiscards() {
     for (const discard of this.scene.discards) {
       this.scene.removeDiscard(discard);
       // These have no rendered model. (Model only has a node in the scene graph).
+    }
+
+    for (const player of this.players) {
+      player.discard = null;
     }
   }
 

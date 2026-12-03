@@ -184,7 +184,7 @@ const WebsocketHandler = (function() {
           
             game.clearAllAnimations();
             game.passCardSelection(direction, cardTypes, cardIndices).then(() => {
-              setTimeout(() => game.getMainPlayer().passingSelection = false, rp.PASSCARD_ANIMATION_TIME + 500);
+              setTimeout(() => game.getMainPlayer().passingSelection = false, rp.PASSCARD_ANIMATION_TIME + 200);
             });
           }
           break;
@@ -220,14 +220,20 @@ const WebsocketHandler = (function() {
             mainPlayer.playCard(card);
           } else {
             const player = game.players.find(p => p.uuid === otherPlayerUUID);
-            player.cards[cardInx].changeType(cardType);
+            const card = player.cards[cardInx];
+            const playCard = (card) => {
+              if (card && !mainPlayer.passingSelection && game.dealt) {
+                card.changeType(cardType);
 
-            for (const card of player.cards) {
-              // When playing a card, it messes with the card sender's animation, so just clear animations.
-              card.setAnimation(null, true, false);
+                for (const card of player.cards) {
+                  // When playing a card, it messes with the card sender's animation, so just clear animations.
+                  card.setAnimation(null, true, false);
+                }
+
+                player.playCard(player.cards[cardInx]);
+              } else setTimeout(() => playCard(player.cards[cardInx]), 50);
             }
-
-            player.playCard(player.cards[cardInx]);
+            playCard(card);
           }
           break;
         case "trick":
