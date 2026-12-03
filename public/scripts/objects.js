@@ -135,13 +135,15 @@ class Model extends Node { // 3D Model
   static geometryCache = {};
   async parseGeometry(file, atlasTexcoords=null) { // obj files only
     const key = JSON.stringify([file, atlasTexcoords]);
-    if (Model.geometryCache[key]) return Model.geometryCache[key];
+    if (Model.geometryCache[key]) return structuredClone(Model.geometryCache[key]); // structuredClone since geometry can be edited for texcoord changes. Therefore, the changes would affect other models with the same geometry and original atlas texcoords.
 
     const geometry = {
       vertices: [],
       faces: [],
       texcoords: [],
       normals: [],
+
+      originalTexcoords: [], // texcoords can be changed, but need the original in order to be calculated.
 
       bufferData: [],
       normalBufferData: [],
@@ -165,17 +167,9 @@ class Model extends Node { // 3D Model
       Model.properties[property](geometry, args);
     }
 
-
-    if (atlasTexcoords !== null) { // atlasTexcoords = [[minx, maxx], [miny, maxy]] for the front face, then again for the back face.
-
-      // texcoord = [0,0], [0,1], [1,0] or [1,1]
-      let count = 0;
-      for (const texcoord of geometry.texcoords) {
-        for (let i=0; i<2; ++i) {
-          texcoord[i] = atlasTexcoords[Math.floor(count / 4)][i][texcoord[i]];
-        }
-        count++;
-      }
+    geometry.originalTexcoords = structuredClone(geometry.texcoords);
+    if (atlasTexcoords !== null) {
+      this.setAtlasTexcoords(atlasTexcoords, geometry);
     }
 
 
@@ -187,15 +181,33 @@ class Model extends Node { // 3D Model
       geometry.hasNormals = true;
     }
 
+    this.setBufferData(geometry);
+
+    Model.geometryCache[key] = structuredClone(geometry);
+    return geometry;
+  }
+
+  setAtlasTexcoords(atlasTexcoords, geometry) {
+    // atlasTexcoords = [[minx, maxx], [miny, maxy]] for the front face, then again for the back face.
+    // texcoord = [0,0], [0,1], [1,0] or [1,1]
+    let count = 0; // <4 = front face, >=4 = backface
+    for (const texcoord of geometry.originalTexcoords) {
+      for (let i=0; i<2; ++i) {
+        geometry.texcoords[count][i] = atlasTexcoords[Math.floor(count / 4)][i][texcoord[i]];
+      }
+      count++;
+    }
+  }
+
+  setBufferData(geometry) {
     // Fill in buffers with face data
+    geometry.texcoordBufferData = [];
+    geometry.normalBufferData = [];
     for (const face of geometry.faces) {
       geometry.bufferData.push(...geometry.vertices[face[0]-1]);
       if (geometry.hasTexcoords) geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1]);
       if (geometry.hasNormals) geometry.normalBufferData.push(...geometry.normals[face[2]-1]);
     }
-
-    Model.geometryCache[key] = geometry;
-    return geometry;
   }
 }
 
@@ -219,6 +231,19 @@ class Card {
 
   static geometryFile = "card.obj";
   static textureFile = "card-atlas.png";
+
+  async changeType(cardType) {
+    this.type = cardType;
+
+    const back = this.getTexcoords("back");
+    const texcoords = this.getTexcoords(this.type);
+    const atlasTexcoords = [texcoords, back];
+
+    const geometry = await this.model.geometry;
+    this.model.setAtlasTexcoords(atlasTexcoords, geometry);
+    this.model.setBufferData(geometry);
+    this.scene.setTextureBuffer(this.model, geometry.texcoordBufferData);
+  }
 
   setAnimation(animation, force=false) {
     if (animation === null) {

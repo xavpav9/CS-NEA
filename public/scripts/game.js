@@ -21,14 +21,8 @@ class Deck {
     let currentCardInx = 0;
     for (let i=this.cards.length; i>0; --i) {
       if ((this.cards.length - i) % numOfPlayers === playerIndex && newCards[currentCardInx]) {
-        const oldCard = this.cards[i-1];
-        const doc = oldCard.doc;
-        doc.removeCard(oldCard, false);
-
-        const newCard = new Card(this.scene, newCards[currentCardInx]);
-        this.cards[i-1] = newCard;
-        doc.addCard(newCard, i-1);
-
+        const card = this.cards[i-1];
+        card.changeType(newCards[currentCardInx]);
         currentCardInx++;
       }
     }
@@ -72,6 +66,9 @@ class Game {
         player.removeCard(player.cards[0], false);
       }
 
+      player.tricks = [];
+      player.discard = null;
+
       this.scene.removePlayer(player); // MainPlayer should be readded by whatever called this function
     }
 
@@ -94,15 +91,15 @@ class Game {
   }
 
   removeTricks() {
-    for (const doc of this.scene.tricks) {
-      this.scene.removeTrick(doc);
+    for (const trick of this.scene.tricks) {
+      this.scene.removeTrick(trick);
       // These have no rendered model. (Model only has a node in the scene graph).
     }
   }
 
   removeDiscards() {
-    for (const doc of this.scene.discards) {
-      this.scene.removeDiscard(doc);
+    for (const discard of this.scene.discards) {
+      this.scene.removeDiscard(discard);
       // These have no rendered model. (Model only has a node in the scene graph).
     }
   }
@@ -142,14 +139,6 @@ class Game {
     player.discard.addCard(card);
   }
 
-  replacePlayerCard(player, cardType, cardInx) {
-    const card = new Card(this.scene, cardType);
-    const oldCard = player.cards[cardInx];
-
-    player.removeCard(oldCard, false);
-    player.addCard(card, cardInx);
-  }
-
   sortMainPlayerCards() {
     const mainPlayer = this.players.find(player => player.mainPlayer);
     if (mainPlayer) mainPlayer.sortCards();
@@ -164,8 +153,16 @@ class Game {
   }
 
   setMainPlayerCards(cards) {
-    const mainPlayerIndex = this.players.indexOf(this.players.find(player => player.mainPlayer));
-    this.deck.setPlayerCards(mainPlayerIndex, this.players.length, cards);
+    const mainPlayerIndex = this.players.indexOf(this.getMainPlayer());
+
+    const setPlayerCards = () => {
+      if (this.pickupPile.cards.every(card => card.model.ready)) { // Such that initial texture setting does not override the new texture.
+        this.deck.setPlayerCards(mainPlayerIndex, this.players.length, cards);
+      } else {
+        setTimeout(() => setPlayerCards(), 50);
+      }
+    };
+    setPlayerCards();
   }
 
   makeCardStartAnimation() {
@@ -321,21 +318,11 @@ class Game {
 
 
       if (nextPlayer.mainPlayer) {
-        // Set values of player cards
-        cards.forEach((card, cardInx) => {
-          player.removeCard(card, false);
-
-          // Create new card, and set model matrix for animation
-          const newCard = new Card(this.scene, cardTypes[cardInx]);
-          player.addCard(newCard, playerCardIndices[cardInx]);
-
-          newCard.model.reset = false;
-          this.scene.setPlayerCardModel(newCard, player.cards.length, cardInx);
-          newCard.model.updateWorldMatrix();
-          newCard.model.reset = true;
-
-          cards[cardInx] = newCard;
-        });
+        // Set cardTypes of the cards that the mainPlayer is about to receive
+        cards.forEach((card, cardInx) => card.changeType(cardTypes[cardInx]));
+      } else if (player.mainPlayer) {
+        // Make sure cardTypes of cards that the mainPlayer is sending are blank
+        cards.forEach((card, cardInx) => card.changeType("blank"));
       }
 
       cardsArr.push(cards);

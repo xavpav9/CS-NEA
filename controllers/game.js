@@ -197,8 +197,10 @@ class GameLogic {
         // Redeal
 
         const redealCards = () => {
-          if (this.getPlayers().every(p => p.readyForRedeal)) this.deal();
-          else setTimeout(() => redealCards(), 500);
+          if (this.getPlayers().every(p => p.readyForRedeal)) { 
+            this.deal();
+            this.sendBotSelectionAnimation();
+          } else setTimeout(() => redealCards(), 500);
         }
 
         redealCards();

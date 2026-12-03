@@ -6,6 +6,7 @@ import {Card} from "./objects.js";
 //  - When hovering at bottom of card, it jitters.
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break. It seems that two players are affected by this, and in a 3 player game, show that the card numbers are 17, 16 and 18?
 //  - Add validation to every argument received over the websocket.
+//  - Allow user to adjust rendering parameters for their own client.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
 const canvas = document.querySelector("#c");
@@ -90,7 +91,7 @@ const WebsocketHandler = (function() {
   sendCardsBtn.addEventListener("click", evt => {
     const selection = game.getCardSelection();
     const mainPlayer = game.getMainPlayer();
-    if (selection.length === 3 && game.state === "start" && !mainPlayer.sorting && !mainPlayer.passingSelection) {
+    if (selection.length === 3 && game.state === "start" && !mainPlayer.sorting && !mainPlayer.passingSelection && game.dealt) {
       game.setState("idle");
 
       const cardTypes = selection.map(card => card.type).join(" ");
@@ -219,12 +220,7 @@ const WebsocketHandler = (function() {
             mainPlayer.playCard(card);
           } else {
             const player = game.players.find(p => p.uuid === otherPlayerUUID);
-            game.replacePlayerCard(player, cardType, cardInx);
-            const card = player.cards[cardInx];
-
-            // Incase play card is sent before card is repositioned by draw
-            game.scene.setPlayerCardModel(card, player.cards.length, cardInx);
-            card.model.updateWorldMatrix();
+            player.cards[cardInx].changeType(cardType);
 
             for (const card of player.cards) {
               // When playing a card, it messes with the card sender's animation, so just clear animations.

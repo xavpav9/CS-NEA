@@ -3,6 +3,7 @@ import Game from "./../models/game.js";
 
 // TODO:
 //  - Fix issues regarding players rejoining games after joining new games, or joining running games that they are not a part of or even just joining a game which does not exist.
+//  - Remove table players if they are all bots
 
 async function get(req, res) {
   const gameID = req.params.gameID;

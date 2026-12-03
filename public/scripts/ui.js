@@ -171,6 +171,7 @@ class Scene {
     }
   }
 
+
   removePlayer(player) {
     if (this.players.includes(player)) {
       this.players.splice(this.players.indexOf(player), 1);
@@ -179,7 +180,7 @@ class Scene {
   }
 
 
-  async addTrick(trick, player) {
+  addTrick(trick, player) {
     this.tricks.push(trick);
 
     trick.model.setParent(this.origin);
@@ -194,7 +195,7 @@ class Scene {
   }
 
 
-  async addDiscard(discard, player) {
+  addDiscard(discard, player) {
     this.discards.push(discard);
 
     discard.model.setParent(this.origin);
@@ -278,43 +279,30 @@ class Scene {
 
     if (!(geometry.hasNormals || geometry.hasTexcoords)) {
       model.w.program = program;
-      const colourUniformLocation = this.gl.getUniformLocation(model.w.program, "u_colour");
-
+      model.w.uniformLocations.colour = this.gl.getUniformLocation(model.w.program, "u_colour");
       model.w.uniforms.colour = [1, 0, 0, 1];
-      model.w.uniformLocations.colour = colourUniformLocation;
-
     } else {
       model.w.program = texProgram;
       model.w.uniformLocations.image = this.gl.getUniformLocation(model.w.program, "u_image");
-      const texcoordAttribLocation = this.gl.getAttribLocation(model.w.program, "a_texcoord");
-      const normalAttribLocation = this.gl.getAttribLocation(model.w.program, "a_normal");
+      model.w.texcoordAttribLocation = this.gl.getAttribLocation(model.w.program, "a_texcoord");
+      model.w.normalAttribLocation = this.gl.getAttribLocation(model.w.program, "a_normal");
 
       // Set up normal buffer
       model.w.normalBuffer = this.gl.createBuffer();
       this.gl.bindBuffer(this.gl.ARRAY_BUFFER, model.w.normalBuffer);
       this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.normalBufferData), this.gl.STATIC_DRAW);
       this.gl.bindVertexArray(model.w.vao);
-      this.gl.enableVertexAttribArray(normalAttribLocation);
+      this.gl.enableVertexAttribArray(model.w.normalAttribLocation);
       size = 3;
       type = this.gl.FLOAT;
       normalise = false;
       stride = 0;
       offset = 0;
-      this.gl.vertexAttribPointer(normalAttribLocation, size, type, normalise, stride, offset);
+      this.gl.vertexAttribPointer(model.w.normalAttribLocation, size, type, normalise, stride, offset);
 
 
       // Set up texture coordinate buffer
-      model.w.texcoordBuffer = this.gl.createBuffer();
-      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, model.w.texcoordBuffer);
-      this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.texcoordBufferData), this.gl.STATIC_DRAW);
-      this.gl.bindVertexArray(model.w.vao);
-      this.gl.enableVertexAttribArray(texcoordAttribLocation);
-      size = 2;
-      type = this.gl.FLOAT;
-      normalise = false;
-      stride = 0;
-      offset = 0;
-      this.gl.vertexAttribPointer(texcoordAttribLocation, size, type, normalise, stride, offset);
+      this.setTextureBuffer(model, geometry.texcoordBufferData);
 
       // If texture already in use, use that textureUnit.
       if (this.textures.includes(model.image)) {
@@ -373,6 +361,23 @@ class Scene {
     this.models.push(model);
     model.ready = true;
     model.startRendering = true;
+  }
+
+
+  setTextureBuffer(model, texcoordBufferData) { // Has own sub-routine since it is needed for card replacement.
+    let size, type, normalise, stride, offset;
+
+    model.w.texcoordBuffer = this.gl.createBuffer();
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, model.w.texcoordBuffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(texcoordBufferData), this.gl.STATIC_DRAW);
+    this.gl.bindVertexArray(model.w.vao);
+    this.gl.enableVertexAttribArray(model.w.texcoordAttribLocation);
+    size = 2;
+    type = this.gl.FLOAT;
+    normalise = false;
+    stride = 0;
+    offset = 0;
+    this.gl.vertexAttribPointer(model.w.texcoordAttribLocation, size, type, normalise, stride, offset);
   }
 
 
@@ -775,6 +780,8 @@ class Scene {
         const oldCard = allCards.find(val => val.id === oldId);
         const newCard = allCards.find(val => val.id === this.currentId);
 
+        this.canvas.setAttribute("title", (newCard) ? newCard.type : "");
+
         if (oldCard && oldCard.player && oldCard.player.mainPlayer) oldCard.reverseAnimation("up");
         if (newCard && newCard.player && newCard.player.mainPlayer) newCard.reverseAnimation("up");
       }
@@ -852,8 +859,8 @@ class Scene {
   resizeCanvas() {
     const style = getComputedStyle(this.canvas);
     if (this.gl.canvas.width !== this.canvas.width || this.gl.canvas.height !== this.canvas.height || this.canvas.width !== parseInt(style.width) || this.canvas.height !== parseInt(style.height)) {
-      this.canvas.width = parseInt(style.width) * 2;
-      this.canvas.height = parseInt(style.height) * 2;
+      this.canvas.width = parseInt(style.width) * Math.min(2, window.devicePixelRatio);
+      this.canvas.height = parseInt(style.height) * Math.min(2, window.devicePixelRatio);
 
       this.gl.canvas.width = this.canvas.width;
       this.gl.canvas.height = this.canvas.height;
