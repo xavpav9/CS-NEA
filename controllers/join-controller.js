@@ -139,9 +139,20 @@ function handleJoin(ws) {
               const player = otherTable.getPlayer(ws);
               if (otherTable.removePlayer(ws)) {
                 ws.send(`remove ${otherTable.id}`);
+
+                const onlyBots = (otherTable.getPlayers().length === 0); // remove bots if table is only bots
+                const bots = otherTable.getBots();
                 for (const otherWs of websockets) {
+                  if (onlyBots) {
+                    for (const bot of bots) {
+                      for (const otherWs of websockets) otherWs.send(`otherremove ${otherTable.id} ${bot.uuid}`);
+                      otherTable.players.splice(otherTable.players.indexOf(bot), 1);
+                    }
+                  }
+
                   if (otherWs !== ws) otherWs.send(`otherremove ${otherTable.id} ${player.uuid}`);
                 }
+                for (const bot of bots) table.removeBot(bot.uuid);
                 break;
               }
             }
@@ -164,9 +175,19 @@ function handleJoin(ws) {
     for (const table of Object.values(Table.tables)) {
       const player = table.getPlayer(ws);
       if (!table.ready && table.removePlayer(ws)) {
+        const onlyBots = (table.getPlayers().length === 0); // remove bots if table is only bots
+        const bots = table.getBots();
         for (const otherWs of websockets) {
+          if (onlyBots) {
+            for (const bot of bots) {
+              for (const otherWs of websockets) otherWs.send(`otherremove ${table.id} ${bot.uuid}`);
+              table.players.splice(table.players.indexOf(bot), 1);
+            }
+          }
+
           if (otherWs !== ws) otherWs.send(`otherremove ${table.id} ${player.uuid}`);
         }
+        for (const bot of bots) table.removeBot(bot.uuid);
         break;
       }
     }

@@ -38,7 +38,7 @@ class Scene {
 
     this.cameraPosition = [0, 20, 34];
     this.origin = new Node(); // Root node of scene graph
-    this.currentId = 0; // Current thing being picked (0 = nothing)
+    this.currentID = 0; // Current thing being picked (0 = nothing)
     this.active = true; // Whether rendering or not
     this.pickupPile = null; // Pickup pile at centre
 
@@ -52,8 +52,8 @@ class Scene {
     });
 
     this.gl.canvas.addEventListener("click", evt => {
-      if (evt.button === 0 && this.currentId !== 0) {
-        const card = this.getAllCards().find(val => val.id === this.currentId);
+      if (evt.button === 0 && this.currentID !== 0) {
+        const card = this.getAllCards().find(val => val.id === this.currentID);
 
         if (card) this.game.click(card);
       }
@@ -772,13 +772,23 @@ class Scene {
         this.gl.RGBA, // format
         this.gl.UNSIGNED_BYTE, // type
         data); // Returns value 0->255
-      const oldId = this.currentId;
-      this.currentId = data.reduce((acc, cur, inx) => acc + (cur << inx*8), 0);
+      const oldID = this.currentID;
+      this.currentID = data.reduce((acc, cur, inx) => acc + (cur << inx*8), 0);
+
+      // Mouse is no longer on the canvas
+      if (!this.canvas.matches(":hover")) {
+        const oldCard = allCards.find(val => val.id === oldID);
+        const newCard = allCards.find(val => val.id === this.currentID);
+
+        this.canvas.setAttribute("title", "");
+        this.mouseX = -1;
+        this.mouseY = -1;
+      }
 
       // Card hovered over has changed, so reverse "up" animation on new & old card (if they exist).
-      if (this.currentId !== oldId) {
-        const oldCard = allCards.find(val => val.id === oldId);
-        const newCard = allCards.find(val => val.id === this.currentId);
+      if (this.currentID !== oldID) {
+        const oldCard = allCards.find(val => val.id === oldID);
+        const newCard = allCards.find(val => val.id === this.currentID);
 
         this.canvas.setAttribute("title", (newCard) ? newCard.type : "");
 
@@ -787,8 +797,8 @@ class Scene {
       }
 
       // Card has been hovered on for at least two frames. Therefore, start an "up" animation.
-      if (this.currentId && this.currentId === oldId) {
-        const card = allCards.find(val => val.id === this.currentId);
+      if (this.currentID && this.currentID === oldID && this.canvas.matches(":hover")) {
+        const card = allCards.find(val => val.id === this.currentID);
 
         if (card.player && card.player.mainPlayer && !card.doc) {
           card.setAnimation(new Animation("up", rp.UP_ANIMATION_TIME));

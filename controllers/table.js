@@ -44,6 +44,13 @@ class Table {
     } else return false;
   }
 
+  removeBot(uuid) {
+    if (this.getBots().map(bot => bot.uuid).includes(uuid)) {
+      this.players.splice(this.getBots().map(bot => bot.uuid).indexOf(uuid), 1);
+      return true;
+    } else return false;
+  }
+
   getPlayer(ws) {
     const player = this.players.find(player => player.ws === ws);
     return (player) ? player : false;
