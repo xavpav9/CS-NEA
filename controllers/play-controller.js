@@ -3,6 +3,7 @@ import Game from "./../models/game.js";
 
 // TODO:
 //  - Fix issues regarding players rejoining games after joining new games, or joining running games that they are not a part of or even just joining a game which does not exist.
+//  - Sometimes, a player is not dealt any cards (serverside) ?
 
 async function get(req, res) {
   const gameID = req.params.gameID;
@@ -71,9 +72,9 @@ function handleGame(ws) {
         const gameID = parseInt(args[0]);
         const name = args[1];
         const uuid = args[2];
+        game = GameLogic.games[gameID];
 
-        if (gameID && name && uuid) {
-          game = GameLogic.games[gameID];
+        if (game && gameID && name && uuid) {
           const gameInfo = await Game.getGameInfoByID(gameID);
           const newPlayer = game.getPlayer(uuid);
 

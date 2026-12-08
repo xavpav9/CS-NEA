@@ -79,10 +79,11 @@ class TRS {
 }
 
 class Model extends Node { // 3D Model
-  constructor(type, geometryFile, textureFile, atlasTexcoords=null, hasSource=true) { // override texcoords for card atlas
+  constructor(type, obj, geometryFile, textureFiles, atlasTexcoords=null, hasSource=true) { // override texcoords for card atlas
     super(hasSource);
     this.type = type; // e.g. "card", "player", etc.
-    this.w = {}; // webgl data
+    this.obj = obj; // The instance of the "card", "player", etc.
+    this.ws = []; // webgl data (each geometry will have one)
 
     this.ready = false; // Whether Buffers/vaos/uniforms have been setup
     this.startRendering = false; // Should this model be rendered starting from the next frame
@@ -90,73 +91,88 @@ class Model extends Node { // 3D Model
     this.toBeRemoved = false; // Remove model on next frame
     this.reset = true; // Whether the source animation should reset on each frame
 
-    this.geometry = this.parseGeometry(`../models/${geometryFile}`, atlasTexcoords); // promise
-    this.image = this.getImage(`../textures/${textureFile}`); // promise
+    this.geometries = this.parseGeometry(`../models/${geometryFile}`, atlasTexcoords); // promise
+    this.images = this.getImage(textureFiles.map(tF => `../textures/${tF}`)); // promise
   }
 
   static textureCache = {};
-  getImage(file) {
-    const key = JSON.stringify(file);
-    if (Model.textureCache[key]) return Model.textureCache[key];
+  getImage(files) {
 
-    const image = new Image();
-    image.src = file;
+    const images = [];
+    for (const file of files) {
+      const key = JSON.stringify(file);
+      if (Model.textureCache[key]) {
+        images.push(Model.textureCache[key]);
+        continue;
+      }
+      const image = new Image();
+      image.src = file;
+      images.push(image);
 
-    Model.textureCache[key] = image;
-    return image;
+      Model.textureCache[key] = image;
+    }
+
+    return images;
   }
 
 
   static properties = {
     v: function(geometry, args) {
-      geometry.vertices.push(args.map(parseFloat));
+      geometry.vertices.push(args.filter(val => val.length).map(parseFloat).filter(val => !Number.isNaN(val)));
     },
 
     f: function(geometry, args) {
       for (let i=0; i<args.length-2; ++i) {
         for (let j=0; j<3; ++j) {
-          geometry.faces.push(args[(j === 0) ? 0 : i+j].split("/").map(parseFloat).map(val => Number.isNaN(val) ? null : val));
+          const face = args[(j === 0) ? 0 : i+j].split("/").map(parseFloat).map(val => Number.isNaN(val) ? null : val);
+          while (face.length < 3) face.push(null);
+          geometry.faces.push(face);
         };
       };
     },
 
     vn: function(geometry, args) {
-      geometry.normals.push(args.map(parseFloat));
+      geometry.normals.push(args.filter(val => val.length).map(parseFloat).filter(val => !Number.isNaN(val)));
     },
 
     vt: function(geometry, args) {
-      geometry.texcoords.push(args.map(parseFloat));
+      geometry.texcoords.push(args.filter(val => val.length).map(parseFloat).filter(val => !Number.isNaN(val)));
     },
 
     "#": function(geometry, args) {},
     o: function(geometry, args) {},
   }
 
+
+  static geometry = {
+    vertices: [],
+    faces: [],
+    texcoords: [],
+    normals: [],
+
+    originalTexcoords: [], // texcoords can be changed, but need the original in order to be calculated.
+
+    bufferData: [],
+    normalBufferData: [],
+    texcoordBufferData: [],
+
+    hasVertices: true,
+    hasTexcoords: false,
+    hasNormals: false,
+  }
+
+
   static geometryCache = {};
   async parseGeometry(file, atlasTexcoords=null) { // obj files only
-    const key = JSON.stringify([file, atlasTexcoords]);
+    const key = JSON.stringify([file, atlasTexcoords]); // TODO: May not actually store properly?
     if (Model.geometryCache[key]) return structuredClone(Model.geometryCache[key]); // structuredClone since geometry can be edited for texcoord changes. Therefore, the changes would affect other models with the same geometry and original atlas texcoords.
-
-    const geometry = {
-      vertices: [],
-      faces: [],
-      texcoords: [],
-      normals: [],
-
-      originalTexcoords: [], // texcoords can be changed, but need the original in order to be calculated.
-
-      bufferData: [],
-      normalBufferData: [],
-      texcoordBufferData: [],
-
-      hasVertices: true,
-      hasTexcoords: false,
-      hasNormals: false,
-    }
 
     const response = await fetch(file)
     const data = await response.text();
     const lines = data.split("\n");
+
+    let currentGeometry = structuredClone(Model.geometry);
+    const geometries = [currentGeometry];
 
     for (const untrimmedLine of lines) {
       const line = untrimmedLine.trim().split(" ");
@@ -164,27 +180,37 @@ class Model extends Node { // 3D Model
       const property = line[0];
       const args = line.slice(1);
 
-      Model.properties[property](geometry, args);
+      if (["o", "g"].includes(property)) {
+        if (currentGeometry.faces.length === 0) { // No data has been recorded
+          geometries.splice(geometries.indexOf(currentGeometry), 1);
+        }
+        // Vertices, texcoord and normals are shared throughout the file.
+        const newGeometry = structuredClone(Model.geometry);
+        newGeometry.vertices = currentGeometry.vertices;
+        newGeometry.texcoords = currentGeometry.texcoords;
+        newGeometry.normals = currentGeometry.normals;
+        currentGeometry = newGeometry;
+
+        geometries.push(currentGeometry);
+      } else if (Object.keys(Model.properties).includes(property)) Model.properties[property](currentGeometry, args);
     }
 
-    geometry.originalTexcoords = structuredClone(geometry.texcoords);
-    if (atlasTexcoords !== null) {
-      this.setAtlasTexcoords(atlasTexcoords, geometry);
-    }
+    for (const geometry of geometries) {
+      geometry.originalTexcoords = structuredClone(geometry.texcoords);
+      if (atlasTexcoords !== null) {
+        this.setAtlasTexcoords(atlasTexcoords, geometry);
+      }
 
-
-    // Check which properties this model has (vertices, texcoords & normals)
-    const firstFace = geometry.faces[0];
-    if (firstFace.length === 2) geometry.hasTexcoords = true;
-    else if (firstFace.length === 3) {
+      // Check which properties this model has (vertices, texcoords & normals)
+      const firstFace = geometry.faces[0]; // All faces have will have the same components (v, vt, vn or vtn);
       geometry.hasTexcoords = (firstFace[1] === null) ? false : true;
-      geometry.hasNormals = true;
+      geometry.hasNormals = (firstFace[2] === null) ? false : true;
+
+      this.setBufferData(geometry);
     }
 
-    this.setBufferData(geometry);
-
-    Model.geometryCache[key] = structuredClone(geometry);
-    return geometry;
+    Model.geometryCache[key] = structuredClone(geometries);
+    return geometries;
   }
 
   setAtlasTexcoords(atlasTexcoords, geometry) {
@@ -205,7 +231,10 @@ class Model extends Node { // 3D Model
     geometry.normalBufferData = [];
     for (const face of geometry.faces) {
       geometry.bufferData.push(...geometry.vertices[face[0]-1]);
-      if (geometry.hasTexcoords) geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1]);
+      if (geometry.hasTexcoords) {
+        if (this.type === "player") geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1].map(val => 1-val));
+        else geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1]);
+      }
       if (geometry.hasNormals) geometry.normalBufferData.push(...geometry.normals[face[2]-1]);
     }
   }
@@ -226,7 +255,7 @@ class Card {
 
     const back = this.getTexcoords("back");
     const texcoords = this.getTexcoords(this.type);
-    this.model = new Model("card", Card.geometryFile, Card.textureFile, [texcoords, back]);
+    this.model = new Model("card", this, Card.geometryFile, [Card.textureFile], [texcoords, back]);
   }
 
   static geometryFile = "card.obj";
@@ -239,10 +268,10 @@ class Card {
     const texcoords = this.getTexcoords(this.type);
     const atlasTexcoords = [texcoords, back];
 
-    const geometry = await this.model.geometry;
+    const geometry = (await this.model.geometries)[0];
     this.model.setAtlasTexcoords(atlasTexcoords, geometry);
     this.model.setBufferData(geometry);
-    this.scene.setTextureBuffer(this.model, geometry.texcoordBufferData);
+    this.scene.setTextureBuffer(this.model.ws[0], geometry.texcoordBufferData);
   }
 
   setAnimation(animation, force=false) {
@@ -325,7 +354,7 @@ class DOC { // Deck of Cards
     this.scene = scene;
     // this.type = type; // discard or pickup or trick
     this.cards = [];
-    this.model = new Model("doc", "card.obj", "card-atlas.png"); // TODO: Replace placeholder arguments.
+    this.model = new Model("doc", this, "card.obj", ["card-atlas.png"]); // TODO: Replace placeholder arguments.
     this.player = null;
 
     cards.forEach(card => this.addCard(card));
@@ -438,7 +467,7 @@ class Player {
     this.passingSelection = false; // Whether the player is awaiting a pass-cards from server or not.
 
     // Rendering attributes
-    this.model = new Model("player", "card.obj", "card-atlas.png", null, false); // TODO: Replace placeholder arguments.
+    this.model = new Model("player", this, "head.obj", ["head.png", "eye.png", "eye.png"], null, false);
     this.position = [0, 0, 0]; // Position in world
     this.angle = 0; // Angle around table
 

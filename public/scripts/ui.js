@@ -1,6 +1,9 @@
 import {m3, m4, v3} from "./linear-algebra.js";
 import {Node, Animation} from "./objects.js";
 
+// TODO
+// - Display names next to player heads
+
 const rp = { // Rendering Parameters
   ANGLE_SEPARATION: Math.PI/32, // Separation of cards on circle around player.
   CARD_DIST: 20, // Radius of circle which cards lie on from the player.
@@ -146,6 +149,7 @@ class Scene {
     if (side === "back") this.players.push(player);
     else this.players.unshift(player);
     player.model.setParent(this.origin);
+    this.addModel(player.model);
 
     if (player.mainPlayer) player.position = this.cameraPosition;
 
@@ -175,6 +179,7 @@ class Scene {
   removePlayer(player) {
     if (this.players.includes(player)) {
       this.players.splice(this.players.indexOf(player), 1);
+      this.removeModel(player.model);
       player.model.setParent(null);
     }
   }
@@ -269,94 +274,106 @@ class Scene {
     let size, type, normalise, stride, offset;
     let mipLevel, internalFormat, srcFormat, srcType;
 
-    const geometry = await model.geometry;
+    const geometries = await model.geometries;
     const [program, texProgram] = await this.programs;
 
-    model.w.count = geometry.bufferData.length / 3;
-    model.w.vao = this.gl.createVertexArray();
-    model.w.uniforms = {};
-    model.w.uniformLocations = {};
+    for (let i=0; i<geometries.length; ++i) {
+      const geometry = geometries[i];
+      const w = {}; // webgl data
+      w.count = geometry.bufferData.length / 3;
+      w.vao = this.gl.createVertexArray();
+      w.uniforms = {};
+      w.uniformLocations = {};
 
-    if (!(geometry.hasNormals || geometry.hasTexcoords)) {
-      model.w.program = program;
-      model.w.uniformLocations.colour = this.gl.getUniformLocation(model.w.program, "u_colour");
-      model.w.uniforms.colour = [1, 0, 0, 1];
-    } else {
-      model.w.program = texProgram;
-      model.w.uniformLocations.image = this.gl.getUniformLocation(model.w.program, "u_image");
-      model.w.texcoordAttribLocation = this.gl.getAttribLocation(model.w.program, "a_texcoord");
-      model.w.normalAttribLocation = this.gl.getAttribLocation(model.w.program, "a_normal");
+      if (!(geometry.hasNormals || geometry.hasTexcoords)) {
+        w.program = program;
+        w.uniformLocations.colour = this.gl.getUniformLocation(w.program, "u_colour");
+        w.uniforms.colour = [1, 0, 0, 1];
+      } else {
+        w.program = texProgram;
+        w.uniformLocations.image = this.gl.getUniformLocation(w.program, "u_image");
+        w.texcoordAttribLocation = this.gl.getAttribLocation(w.program, "a_texcoord");
+        w.normalAttribLocation = this.gl.getAttribLocation(w.program, "a_normal");
 
-      // Set up normal buffer
-      model.w.normalBuffer = this.gl.createBuffer();
-      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, model.w.normalBuffer);
-      this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.normalBufferData), this.gl.STATIC_DRAW);
-      this.gl.bindVertexArray(model.w.vao);
-      this.gl.enableVertexAttribArray(model.w.normalAttribLocation);
+        // Set up normal buffer
+        if (geometry.hasNormals) {
+          w.normalBuffer = this.gl.createBuffer();
+          this.gl.bindBuffer(this.gl.ARRAY_BUFFER, w.normalBuffer);
+          this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.normalBufferData), this.gl.STATIC_DRAW);
+          this.gl.bindVertexArray(w.vao);
+          this.gl.enableVertexAttribArray(w.normalAttribLocation);
+          size = 3;
+          type = this.gl.FLOAT;
+          normalise = false;
+          stride = 0;
+          offset = 0;
+          this.gl.vertexAttribPointer(w.normalAttribLocation, size, type, normalise, stride, offset);
+        }
+
+
+        if (geometry.hasTexcoords) {
+          // Set up texture coordinate buffer
+          this.setTextureBuffer(w, geometry.texcoordBufferData);
+
+          // If texture already in use, use that textureUnit.
+          const image = model.images[i];
+          if (image) {
+            if (this.textures.includes(image)) {
+              w.textureUnit = this.textures.indexOf(image)
+            } else {
+              w.textureUnit = this.textureCount++;
+              this.textures.push(image);
+
+              const setUpTexture = () => {
+                const texture = this.gl.createTexture();
+                this.gl.activeTexture(this.gl.TEXTURE0 + w.textureUnit);
+                this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
+
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
+                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
+
+                mipLevel = 0;
+                internalFormat = this.gl.RGBA;
+                srcFormat = this.gl.RGBA;
+                srcType = this.gl.UNSIGNED_BYTE;
+                this.gl.texImage2D(this.gl.TEXTURE_2D, mipLevel, internalFormat, srcFormat, srcType, image);
+                this.gl.generateMipmap(this.gl.TEXTURE_2D);
+              };
+
+              if (image.complete) setUpTexture(); // Image has loaded
+              else image.addEventListener("load", () => { // Image has not loaded yet
+                setUpTexture();
+              });
+            }
+          }
+        }
+      }
+
+      const worldMatrixUniformLocation = this.gl.getUniformLocation(w.program, "u_world");
+      const viewProjectionMatrixUniformLocation = this.gl.getUniformLocation(w.program, "u_viewProjection");
+      const positionAttribLocation = this.gl.getAttribLocation(w.program, "a_position");
+
+      // Set up position buffer
+      w.buffer = this.gl.createBuffer();
+      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, w.buffer);
+      this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.bufferData), this.gl.STATIC_DRAW);
+      this.gl.bindVertexArray(w.vao);
+      this.gl.enableVertexAttribArray(positionAttribLocation);
       size = 3;
       type = this.gl.FLOAT;
       normalise = false;
       stride = 0;
       offset = 0;
-      this.gl.vertexAttribPointer(model.w.normalAttribLocation, size, type, normalise, stride, offset);
+      this.gl.vertexAttribPointer(positionAttribLocation, size, type, normalise, stride, offset);
 
+      w.uniforms.worldMatrix = m4.yawRotation(Math.PI); // y is opposite way around for models
+      w.uniformLocations.world = worldMatrixUniformLocation;
+      w.uniformLocations.viewProjection = viewProjectionMatrixUniformLocation;
 
-      // Set up texture coordinate buffer
-      this.setTextureBuffer(model, geometry.texcoordBufferData);
-
-      // If texture already in use, use that textureUnit.
-      if (this.textures.includes(model.image)) {
-        model.w.textureUnit = this.textures.indexOf(model.image)
-      } else {
-        model.w.textureUnit = this.textureCount++;
-        this.textures.push(model.image);
-
-        const setUpTexture = () => {
-          const texture = this.gl.createTexture();
-          this.gl.activeTexture(this.gl.TEXTURE0 + model.w.textureUnit);
-          this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
-
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-
-          mipLevel = 0;
-          internalFormat = this.gl.RGBA;
-          srcFormat = this.gl.RGBA;
-          srcType = this.gl.UNSIGNED_BYTE;
-          this.gl.texImage2D(this.gl.TEXTURE_2D, mipLevel, internalFormat, srcFormat, srcType, model.image);
-          this.gl.generateMipmap(this.gl.TEXTURE_2D);
-        };
-
-        if (model.image.complete) setUpTexture(); // Image has loaded
-        else model.image.addEventListener("load", () => { // Image has not loaded yet
-          setUpTexture();
-        });
-      };
+      model.ws.push(w);
     }
-
-
-    const worldMatrixUniformLocation = this.gl.getUniformLocation(model.w.program, "u_world");
-    const viewProjectionMatrixUniformLocation = this.gl.getUniformLocation(model.w.program, "u_viewProjection");
-    const positionAttribLocation = this.gl.getAttribLocation(model.w.program, "a_position");
-
-    // Set up position buffer
-    model.w.buffer = this.gl.createBuffer();
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, model.w.buffer);
-    this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.bufferData), this.gl.STATIC_DRAW);
-    this.gl.bindVertexArray(model.w.vao);
-    this.gl.enableVertexAttribArray(positionAttribLocation);
-    size = 3;
-    type = this.gl.FLOAT;
-    normalise = false;
-    stride = 0;
-    offset = 0;
-    this.gl.vertexAttribPointer(positionAttribLocation, size, type, normalise, stride, offset);
-
-    model.w.uniforms.worldMatrix = m4.yawRotation(Math.PI); // y is opposite way around for models
-    model.w.uniformLocations.world = worldMatrixUniformLocation;
-    model.w.uniformLocations.viewProjection = viewProjectionMatrixUniformLocation;
 
     this.models.push(model);
     model.ready = true;
@@ -364,20 +381,20 @@ class Scene {
   }
 
 
-  setTextureBuffer(model, texcoordBufferData) { // Has own sub-routine since it is needed for card replacement.
+  setTextureBuffer(w, texcoordBufferData) { // Has own sub-routine since it is needed for card replacement.
     let size, type, normalise, stride, offset;
 
-    model.w.texcoordBuffer = this.gl.createBuffer();
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, model.w.texcoordBuffer);
+    w.texcoordBuffer = this.gl.createBuffer();
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, w.texcoordBuffer);
     this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(texcoordBufferData), this.gl.STATIC_DRAW);
-    this.gl.bindVertexArray(model.w.vao);
-    this.gl.enableVertexAttribArray(model.w.texcoordAttribLocation);
+    this.gl.bindVertexArray(w.vao);
+    this.gl.enableVertexAttribArray(w.texcoordAttribLocation);
     size = 2;
     type = this.gl.FLOAT;
     normalise = false;
     stride = 0;
     offset = 0;
-    this.gl.vertexAttribPointer(model.w.texcoordAttribLocation, size, type, normalise, stride, offset);
+    this.gl.vertexAttribPointer(w.texcoordAttribLocation, size, type, normalise, stride, offset);
   }
 
 
@@ -740,25 +757,27 @@ class Scene {
       for (const card of allCards) {
         const model = card.model;
         if (model.ready && model.rendering) {
-          if (model.w.vao !== previousVao) {
-            this.gl.bindVertexArray(model.w.vao);
-            previousVao = model.w.vao;
+          for (const w of model.ws) {
+            if (w.vao !== previousVao) {
+              this.gl.bindVertexArray(w.vao);
+              previousVao = w.vao;
+            }
+
+            const worldMatrix = m4.multiply(model.worldMatrix, w.uniforms.worldMatrix);
+
+            this.gl.uniformMatrix4fv(pickingWorldMatrixUniformLocation, false, worldMatrix);
+            this.gl.uniformMatrix4fv(pickingViewProjectionMatrixUniformLocation, false, pickingViewProjectionMatrix);
+            this.gl.uniform4fv(pickingIdUniformLocation, [
+              ((card.id >> 0) & 255) / 255, // bits 0-7
+              ((card.id >> 8) & 255) / 255, // bits 8-15
+              ((card.id >> 16) & 255) / 255, // bits 16-23
+              ((card.id >> 24) & 255) / 255, // bits 24-31
+            ]); // Expects values from 0->1
+
+            let primitiveType = this.gl.TRIANGLES;
+            let offset = 0;
+            this.gl.drawArrays(primitiveType, offset, w.count);
           }
-
-          const worldMatrix = m4.multiply(model.worldMatrix, model.w.uniforms.worldMatrix);
-
-          this.gl.uniformMatrix4fv(pickingWorldMatrixUniformLocation, false, worldMatrix);
-          this.gl.uniformMatrix4fv(pickingViewProjectionMatrixUniformLocation, false, pickingViewProjectionMatrix);
-          this.gl.uniform4fv(pickingIdUniformLocation, [
-            ((card.id >> 0) & 255) / 255, // bits 0-7
-            ((card.id >> 8) & 255) / 255, // bits 8-15
-            ((card.id >> 16) & 255) / 255, // bits 16-23
-            ((card.id >> 24) & 255) / 255, // bits 24-31
-          ]); // Expects values from 0->1
-
-          let primitiveType = this.gl.TRIANGLES;
-          let offset = 0;
-          this.gl.drawArrays(primitiveType, offset, model.w.count);
         }
       }
 
@@ -815,7 +834,7 @@ class Scene {
       // Prepare to draw to canvas
       this.origin.updateWorldMatrix();
       this.resizeCanvas()
-      this.gl.clearColor(0, 0, 0, 1);
+      this.gl.clearColor(0, 0, 0, 0);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
       this.gl.viewport(0, 0, this.gl.canvas.width, this.gl.canvas.height);
 
@@ -824,35 +843,46 @@ class Scene {
         if (model.toBeRemoved && this.models.includes(model)) {
           this.models.splice(this.models.indexOf(model), 1);
         } else if (model.ready && model.rendering) {
-          if (model.type === "card") {
-            this.gl.enable(this.gl.CULL_FACE);
-            this.gl.cullFace(this.gl.BACK);
-            this.gl.enable(this.gl.DEPTH_TEST);
+          if (model.type === "card" || (model.type === "player" && !model.obj.mainPlayer)) { // TODO
+            for (const w of model.ws) {
+              this.gl.disable(this.gl.CULL_FACE);
+              this.gl.cullFace(this.gl.BACK);
+              this.gl.enable(this.gl.DEPTH_TEST);
 
-            if (model.w.program !== previousProgram) {
-              this.gl.useProgram(model.w.program);
-              previousProgram = model.w.program;
+              if (w.program !== previousProgram) {
+                this.gl.useProgram(w.program);
+                previousProgram = w.program;
+              }
+              if (w.vao !== previousVao) {
+                this.gl.bindVertexArray(w.vao);
+                previousVao = w.vao;
+              }
+
+
+              let worldMatrix = m4.multiply(model.worldMatrix, w.uniforms.worldMatrix);
+              if (model.type === "player") {
+                // Adjust player head model
+                const vec = v3.normalise(model.obj.position);
+                worldMatrix = m4.multiply(m4.translation(...vec.map(val => -val*rp.CARD_DIST/3)), worldMatrix);
+                worldMatrix = m4.multiply(m4.translation(0, -rp.CARD_DIST/3, 0), worldMatrix);
+                worldMatrix = m4.multiply(worldMatrix, m4.rollRotation(Math.PI));
+
+                worldMatrix = m4.multiply(worldMatrix, m4.scaling(.15, .15, .15));
+              }
+
+              this.gl.uniformMatrix4fv(w.uniformLocations.viewProjection, false, viewProjectionMatrix);
+              this.gl.uniformMatrix4fv(w.uniformLocations.world, false, worldMatrix);
+
+              if (w.textureUnit !== undefined) {
+                this.gl.uniform1i(w.uniformLocations.image, w.textureUnit);
+              } else {
+                // this.gl.uniform4fv(w.uniformLocations.colour, w.uniforms.colour);
+              }
+
+              let primitiveType = this.gl.TRIANGLES;
+              let offset = 0;
+              this.gl.drawArrays(primitiveType, offset, w.count);
             }
-            if (model.w.vao !== previousVao) {
-              this.gl.bindVertexArray(model.w.vao);
-              previousVao = model.w.vao;
-            }
-
-
-            const worldMatrix = m4.multiply(model.worldMatrix, model.w.uniforms.worldMatrix);
-
-            this.gl.uniformMatrix4fv(model.w.uniformLocations.viewProjection, false, viewProjectionMatrix);
-            this.gl.uniformMatrix4fv(model.w.uniformLocations.world, false, worldMatrix);
-
-            if (model.w.textureUnit !== undefined) {
-              this.gl.uniform1i(model.w.uniformLocations.image, model.w.textureUnit);
-            } else {
-              // this.gl.uniform4fv(model.w.uniformLocations.colour, model.w.uniforms.colour);
-            }
-
-            let primitiveType = this.gl.TRIANGLES;
-            let offset = 0;
-            this.gl.drawArrays(primitiveType, offset, model.w.count);
           }
 
           model.copySource();
