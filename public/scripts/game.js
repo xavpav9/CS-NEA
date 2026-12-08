@@ -1,6 +1,6 @@
 import Scene from "./ui.js";
 import {rp} from "./ui.js";
-import {Model, Card, Player, Pickup, Trick, Animation} from "./objects.js";
+import {Model, Card, Player, Pickup, Trick, Animation, Table} from "./objects.js";
 
 class Deck {
   constructor(scene) {
@@ -54,6 +54,7 @@ class Game {
     this.animationBacklog = [];
 
     this.createPickupPile();
+    this.createTable();
     this.players = [];
     this.scene.render();
   }
@@ -122,6 +123,15 @@ class Game {
 
   removePickupPile() {
     this.scene.removePickupPile();
+  }
+
+  createTable() {
+    this.table = new Table(this.scene);
+    this.scene.setTable(this.table);
+  }
+
+  removeTable() {
+    this.scene.removeTable();
   }
 
   getPlayer(uuid) {

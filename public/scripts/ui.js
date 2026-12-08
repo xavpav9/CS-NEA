@@ -1,9 +1,6 @@
 import {m3, m4, v3} from "./linear-algebra.js";
 import {Node, Animation} from "./objects.js";
 
-// TODO
-// - Display names next to player heads
-
 const rp = { // Rendering Parameters
   ANGLE_SEPARATION: Math.PI/32, // Separation of cards on circle around player.
   CARD_DIST: 20, // Radius of circle which cards lie on from the player.
@@ -44,6 +41,7 @@ class Scene {
     this.currentID = 0; // Current thing being picked (0 = nothing)
     this.active = true; // Whether rendering or not
     this.pickupPile = null; // Pickup pile at centre
+    this.table = null; // Table underneath
 
     this.mouseX = -1;
     this.mouseY = -1;
@@ -215,7 +213,7 @@ class Scene {
   }
 
 
-  async setPickupPile(pickup) {
+  setPickupPile(pickup) {
     this.pickupPile = pickup;
 
     pickup.model.setParent(this.origin);
@@ -226,6 +224,23 @@ class Scene {
     if (this.pickupPile) {
       this.pickupPile.model.setParent(null);
       this.pickupPile = null;
+    }
+  }
+
+
+  setTable(table) {
+    this.table = table;
+
+    this.addModel(table.model);
+    table.model.setParent(this.origin);
+  }
+
+
+  removeTable() {
+    if (this.table) {
+      this.table.model.setParent(null);
+      this.removeModel(table.model);
+      this.table = null;
     }
   }
 
@@ -834,7 +849,8 @@ class Scene {
       // Prepare to draw to canvas
       this.origin.updateWorldMatrix();
       this.resizeCanvas()
-      this.gl.clearColor(0, 0, 0, 0);
+      // this.gl.clearColor(230/255, 230/255, 250/255, 1); // lavender
+      this.gl.clearColor(240/255, 248/255, 1, 1); // alice blue
       this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
       this.gl.viewport(0, 0, this.gl.canvas.width, this.gl.canvas.height);
 
@@ -843,46 +859,50 @@ class Scene {
         if (model.toBeRemoved && this.models.includes(model)) {
           this.models.splice(this.models.indexOf(model), 1);
         } else if (model.ready && model.rendering) {
-          if (model.type === "card" || (model.type === "player" && !model.obj.mainPlayer)) { // TODO
-            for (const w of model.ws) {
-              this.gl.disable(this.gl.CULL_FACE);
-              this.gl.cullFace(this.gl.BACK);
-              this.gl.enable(this.gl.DEPTH_TEST);
+          for (const w of model.ws) {
+            this.gl.disable(this.gl.CULL_FACE);
+            this.gl.cullFace(this.gl.BACK);
+            this.gl.enable(this.gl.DEPTH_TEST);
 
-              if (w.program !== previousProgram) {
-                this.gl.useProgram(w.program);
-                previousProgram = w.program;
-              }
-              if (w.vao !== previousVao) {
-                this.gl.bindVertexArray(w.vao);
-                previousVao = w.vao;
-              }
-
-
-              let worldMatrix = m4.multiply(model.worldMatrix, w.uniforms.worldMatrix);
-              if (model.type === "player") {
-                // Adjust player head model
-                const vec = v3.normalise(model.obj.position);
-                worldMatrix = m4.multiply(m4.translation(...vec.map(val => -val*rp.CARD_DIST/3)), worldMatrix);
-                worldMatrix = m4.multiply(m4.translation(0, -rp.CARD_DIST/3, 0), worldMatrix);
-                worldMatrix = m4.multiply(worldMatrix, m4.rollRotation(Math.PI));
-
-                worldMatrix = m4.multiply(worldMatrix, m4.scaling(.15, .15, .15));
-              }
-
-              this.gl.uniformMatrix4fv(w.uniformLocations.viewProjection, false, viewProjectionMatrix);
-              this.gl.uniformMatrix4fv(w.uniformLocations.world, false, worldMatrix);
-
-              if (w.textureUnit !== undefined) {
-                this.gl.uniform1i(w.uniformLocations.image, w.textureUnit);
-              } else {
-                // this.gl.uniform4fv(w.uniformLocations.colour, w.uniforms.colour);
-              }
-
-              let primitiveType = this.gl.TRIANGLES;
-              let offset = 0;
-              this.gl.drawArrays(primitiveType, offset, w.count);
+            if (w.program !== previousProgram) {
+              this.gl.useProgram(w.program);
+              previousProgram = w.program;
             }
+            if (w.vao !== previousVao) {
+              this.gl.bindVertexArray(w.vao);
+              previousVao = w.vao;
+            }
+
+
+            let worldMatrix = m4.multiply(model.worldMatrix, w.uniforms.worldMatrix);
+            if (model.type === "player") {
+              if (model.obj.mainPlayer) continue; // No head for main player
+              
+              // Adjust player head model
+              const vec = v3.normalise(model.obj.position);
+              worldMatrix = m4.multiply(m4.translation(...vec.map(val => -val*rp.CARD_DIST/3)), worldMatrix);
+              worldMatrix = m4.multiply(m4.translation(0, -rp.CARD_DIST/3, 0), worldMatrix);
+              worldMatrix = m4.multiply(worldMatrix, m4.rollRotation(Math.PI));
+
+              worldMatrix = m4.multiply(worldMatrix, m4.scaling(.15, .15, .15));
+            } else if (model.type === "table") {
+              // Adjust table model
+              worldMatrix = m4.multiply(worldMatrix, m4.scaling(1.2, 1.2, 1.2));
+              worldMatrix = m4.multiply(worldMatrix, m4.rollRotation(Math.PI));
+            }
+
+            this.gl.uniformMatrix4fv(w.uniformLocations.viewProjection, false, viewProjectionMatrix);
+            this.gl.uniformMatrix4fv(w.uniformLocations.world, false, worldMatrix);
+
+            if (w.textureUnit !== undefined) {
+              this.gl.uniform1i(w.uniformLocations.image, w.textureUnit);
+            } else {
+              // this.gl.uniform4fv(w.uniformLocations.colour, w.uniforms.colour);
+            }
+
+            let primitiveType = this.gl.TRIANGLES;
+            let offset = 0;
+            this.gl.drawArrays(primitiveType, offset, w.count);
           }
 
           model.copySource();

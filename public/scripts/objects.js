@@ -231,10 +231,7 @@ class Model extends Node { // 3D Model
     geometry.normalBufferData = [];
     for (const face of geometry.faces) {
       geometry.bufferData.push(...geometry.vertices[face[0]-1]);
-      if (geometry.hasTexcoords) {
-        if (this.type === "player") geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1].map(val => 1-val));
-        else geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1]);
-      }
+      if (geometry.hasTexcoords) geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1].map((val, inx) => (inx === 1) ? 1-val : val)); // Flip y value (obj is from bottom left. rendering is from to pleft.)
       if (geometry.hasNormals) geometry.normalBufferData.push(...geometry.normals[face[2]-1]);
     }
   }
@@ -322,8 +319,8 @@ class Card {
     // 1989x895, 11px gap between images (and at top and bottom)
     const pixelX = 1/1989;
     const pixelY = 1/895;
-    const blank = [[pixelX*7, pixelX*10], [0, pixelY*10]];
-    const back = [[0, pixelX*5], [0, pixelY*10]];
+    const blank = [[pixelX*7, pixelX*10], [1-0, 1-pixelY*10]];
+    const back = [[0, pixelX*5], [1-0, 1-pixelY*10]];
 
     if (type === "blank") return blank;
     else if (type === "back") return back;
@@ -344,7 +341,7 @@ class Card {
 
     return [
       [x + gapX, x + cardWidth],
-      [y + gapY, y + cardHeight],
+      [1-(y + gapY), 1-(y + cardHeight)],
     ];
   }
 }
@@ -640,6 +637,16 @@ class Animation { // Information about an animation currently taking place.
   }
 }
 
+class Table {
+  constructor(scene) {
+    this.scene = scene;
+    this.model = new Model("table", this, Table.geometryFile, [Table.textureFile]);
+  }
+
+  static geometryFile = "table.obj";
+  static textureFile = "table.png";
+}
+
 export {
   Model,
   Card,
@@ -654,4 +661,6 @@ export {
   Pickup,
   Discard,
   Trick,
+
+  Table,
 };

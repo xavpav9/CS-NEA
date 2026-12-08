@@ -3,10 +3,13 @@ import {rp} from "./ui.js";
 import {Card} from "./objects.js";
 
 // TODO:
+//  - Spamming refresh canvas causes players to duplicate.
 //  - When hovering at bottom of card, it jitters.
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break. It seems that two players are affected by this, and in a 3 player game, show that the card numbers are 17, 16 and 18?
 //  - Add validation to every argument received over the websocket.
 //  - Allow user to adjust rendering parameters for their own client.
+//  - Display names next to player heads.
+//  - Indicator of whose turn it is.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
 const canvas = document.querySelector("#c");
