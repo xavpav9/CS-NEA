@@ -20,6 +20,7 @@ const DomHandler = (function() {
   const playCardBtn = document.querySelector("#play-card");
   const refreshCanvasBtn = document.querySelector("#refresh-canvas");
   const scoresDiv = document.querySelector("#scores");
+  const currentScorePara = document.querySelector("#current-score");
   hideSendCardsBtn();
   hidePlayCardBtn();
 
@@ -62,6 +63,10 @@ const DomHandler = (function() {
     }
   }
 
+  function setCurrentScore(score) {
+    currentScorePara.textContent = score;
+  }
+
   function clearPlayers() {
     [...scoresDiv.children].forEach(scoreDiv => scoreDiv.remove());
   }
@@ -73,6 +78,7 @@ const DomHandler = (function() {
 
     addPlayer,
     setScore,
+    setCurrentScore,
     clearPlayers,
   };
 })();
@@ -139,7 +145,7 @@ const WebsocketHandler = (function() {
     DomHandler.addPlayer("back", uuid, name, score);
 
     websocket.addEventListener("message", evt => {
-      let otherPlayerUUID, otherPlayerName, otherPlayerScore, animationJSON, cardInx, cardInxs, animationID, cardType, cardTypes, mainPlayer, player, cardIndices, botUUID, bot, animations;
+      let otherPlayerUUID, otherPlayerName, otherPlayerScore, animationJSON, cardInx, cardInxs, animationID, cardType, cardTypes, mainPlayer, player, cardIndices, botUUID, bot, animations, currentScore;
       const [command, ...args] = evt.data.split(" ");
 
       console.log(command, args);
@@ -148,7 +154,11 @@ const WebsocketHandler = (function() {
           break;
         case "score":
           score = parseInt(args[0]);
-          DomHandler.setScore(uuid,score);
+          DomHandler.setScore(uuid, score);
+          break;
+        case "current-score":
+          currentScore = parseInt(args[0]);
+          DomHandler.setCurrentScore(currentScore);
           break;
         case "deal":
           const sizeOfDeck = parseInt(args[0]);
@@ -355,7 +365,8 @@ const WebsocketHandler = (function() {
           break;
         case "hand-end":
           const scores = args.slice();
-          game.setState("end");
+          game.setState("hand-end");
+          DomHandler.setCurrentScore(0);
 
           setTimeout(() => {
             game.updateScores(scores);
@@ -367,6 +378,12 @@ const WebsocketHandler = (function() {
 
             websocket.send("ready-for-redeal");
           }, rp.PLAY_ANIMATION_TIME + rp.DISCARDTOTRICK_ANIMATION_TIME + 500);
+          break;
+        case "game-end":
+          game.setState("game-end");
+          DomHandler.setCurrentScore(0);
+          game.players.forEach(player => player.turn = false);
+          break;
       }
     });
   });

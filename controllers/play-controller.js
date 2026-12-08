@@ -134,6 +134,7 @@ function handleGame(ws) {
               if (game.state === "main") newPlayer.send(`turn ${game.getTurnPlayer().uuid}`);
             }
 
+            ws.send(game.state);
             ws.send(`animation-backlog ${JSON.stringify(game.pastAnimations)}`);
             if (game.dealt && game.state === "start") game.sendBotSelectionAnimation(); // Must send after animation-backlog, otherwise it gets cleared.
           }
@@ -249,7 +250,6 @@ function handleGame(ws) {
         }
         break;
       case "main":
-        // TODO: Main game logic
         game = GameLogic.getGameFromPlayer(ws);
 
         if (game) {

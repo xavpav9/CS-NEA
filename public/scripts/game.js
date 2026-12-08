@@ -362,7 +362,9 @@ class Game {
     switch (this.state) {
       case "idle":
         break;
-      case "end":
+      case "hand-end":
+        break;
+      case "game-end":
         break;
       case "start": // Select 3 cards to give to an opponent
         if (card.player) this.selection = this.scene.setStartAnimation(card);

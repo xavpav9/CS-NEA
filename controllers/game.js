@@ -1,4 +1,5 @@
 const TIME_BETWEEN_BOT_TURNS = 1200;
+const LOSING_SCORE = 100;
 
 class Player {
   constructor(uuid, ws, name, bot=false) {
@@ -163,19 +164,15 @@ class GameLogic {
       if (trickFinished) {
         const trickCards = this.clearDiscards();
         trickWinner.tricks.push(trickCards);
+        trickWinner.send(`current-score ${this.getScore(trickWinner.tricks.reduce((acc, trick) => acc.concat(trick), []))}`);
       }
 
       if (handFinished) {
-        // TODO: Manage hand end (including if there is a winner)
         this.nextHand();
 
         // Calculate new scores
         for (const otherPlayer of this.players) {
-          let score = 0;
-          for (const card of otherPlayer.tricks.reduce((acc, trick) => acc.concat(trick), [])) {
-            if (GameLogic.getCardInfo(card).suit === "h") score += 1;
-            else if (card === "qs") score += 13;
-          }
+          let score = this.getScore(otherPlayer.tricks.reduce((acc, trick) => acc.concat(trick), []));
           otherPlayer.tricks = []; // Clear tricks
           otherPlayer.discard = []; // Clear discard just in case
 
@@ -194,24 +191,52 @@ class GameLogic {
         for (const otherPlayer of this.players) {
           otherPlayer.send(`hand-end ${this.players.map(p => p.score).join(" ")}`);
         }
-        this.resetCards();
-        this.setState("end");
+        this.setState("hand-end");
 
+        // Check if winner
+        let highestScore = 0;
+        const playersWithHighestScore = [];
 
-        // Redeal
-
-        const redealCards = () => {
-          if (this.getPlayers().every(p => p.readyForRedeal)) { 
-            this.deal();
-            this.sendBotSelectionAnimation();
-          } else setTimeout(() => redealCards(), 500);
+        for (const otherPlayer of this.players) {
+          if (otherPlayer.score > highestScore) {
+            highestScore = otherPlayer.score;
+            while (playersWithHighestScore.length) playersWithHighestScore.pop();
+            playersWithHighestScore.push(otherPlayer);
+          } else if (otherPlayer.score === highestScore) playersWithHighestScore.push(otherPlayer);
         }
 
-        redealCards();
+        console.log(highestScore, playersWithHighestScore);
+        if (highestScore >= LOSING_SCORE && playersWithHighestScore.length === 1) { // There is winner (aka one loser)
+          for (const otherPlayer of this.players) {
+            otherPlayer.send(`game-end`);
+          }
+
+          this.setState("game-end");
+        } else { // No winner, so redeal
+          this.resetCards();
+
+          const redealCards = () => {
+            if (this.getPlayers().every(p => p.readyForRedeal)) { 
+              this.deal();
+              this.sendBotSelectionAnimation();
+            } else setTimeout(() => redealCards(), 500);
+          }
+
+          redealCards();
+        }
       }
     }
 
     return true;
+  }
+
+  getScore(cards) {
+    let score = 0;
+    for (const card of cards) {
+      if (GameLogic.getCardInfo(card).suit === "h") score += 1;
+      else if (card === "qs") score += 13;
+    }
+    return score;
   }
 
   playBotTurns() { // Plays all bot turns until current player is not a bot.
