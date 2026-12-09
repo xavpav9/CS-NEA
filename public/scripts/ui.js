@@ -37,6 +37,7 @@ class Scene {
     this.textures = [null]; // Cache of textures
 
     this.cameraPosition = [0, 20, 34];
+    this.lightPosition = [0, 0, 0];
     this.origin = new Node(); // Root node of scene graph
     this.currentID = 0; // Current thing being picked (0 = nothing)
     this.active = true; // Whether rendering or not
@@ -84,6 +85,17 @@ class Scene {
 
       const texProgram = this.createProgram(vsTex, fsTex);
 
+      // Textures + Normals (lighting) program
+      const vsLightingResponse = await fetch("../shaders/vsLighting.glsl");
+      const vsLightingSource = await vsLightingResponse.text();
+      const vsLighting = this.createShader(this.gl.VERTEX_SHADER, vsLightingSource);
+
+      const fsLightingResponse = await fetch("../shaders/fsLighting.glsl");
+      const fsLightingSource = await fsLightingResponse.text();
+      const fsLighting = this.createShader(this.gl.FRAGMENT_SHADER, fsLightingSource);
+
+      const lightingProgram = this.createProgram(vsLighting, fsLighting);
+
       // Picking program
       const vsPickingResponse = await fetch("../shaders/vsPicking.glsl");
       const vsPickingSource = await vsPickingResponse.text();
@@ -96,7 +108,7 @@ class Scene {
 
       const pickingProgram = this.createProgram(vsPicking, fsPicking);
 
-      return [program, texProgram, pickingProgram];
+      return [program, texProgram, lightingProgram, pickingProgram];
     })();
   }
 
@@ -147,7 +159,7 @@ class Scene {
     if (side === "back") this.players.push(player);
     else this.players.unshift(player);
     player.model.setParent(this.origin);
-    this.addModel(player.model);
+    this.addModel(player.model, true);
 
     if (player.mainPlayer) player.position = this.cameraPosition;
 
@@ -231,7 +243,7 @@ class Scene {
   setTable(table) {
     this.table = table;
 
-    this.addModel(table.model);
+    this.addModel(table.model, true);
     table.model.setParent(this.origin);
   }
 
@@ -251,7 +263,7 @@ class Scene {
     card.model.setParent(card.player.model);
 
     if (!card.model.ready) {
-      if (!this.models.includes(card.model)) this.addModel(card.model);
+      if (!this.models.includes(card.model)) this.addModel(card.model, true);
     } else {
       card.model.startRendering = true;
     }
@@ -272,7 +284,7 @@ class Scene {
     card.model.setParent(card.doc.model);
 
     if (!card.model.ready) {
-      if (!this.models.includes(card.model)) this.addModel(card.model);
+      if (!this.models.includes(card.model)) this.addModel(card.model, true);
     }
   }
 
@@ -285,12 +297,12 @@ class Scene {
   }
 
 
-  async addModel(model) { // 3D model
+  async addModel(model, lighting) { // 3D model
     let size, type, normalise, stride, offset;
     let mipLevel, internalFormat, srcFormat, srcType;
 
     const geometries = await model.geometries;
-    const [program, texProgram] = await this.programs;
+    const [program, texProgram, lightingProgram] = await this.programs;
 
     for (let i=0; i<geometries.length; ++i) {
       const geometry = geometries[i];
@@ -305,10 +317,16 @@ class Scene {
         w.uniformLocations.colour = this.gl.getUniformLocation(w.program, "u_colour");
         w.uniforms.colour = [1, 0, 0, 1];
       } else {
-        w.program = texProgram;
+        w.program = (lighting) ? lightingProgram : texProgram;
         w.uniformLocations.image = this.gl.getUniformLocation(w.program, "u_image");
         w.texcoordAttribLocation = this.gl.getAttribLocation(w.program, "a_texcoord");
         w.normalAttribLocation = this.gl.getAttribLocation(w.program, "a_normal");
+
+        if (lighting) {
+          w.uniformLocations.glossy = this.gl.getUniformLocation(w.program, "u_glossy");
+          w.uniformLocations.lightPosition = this.gl.getUniformLocation(w.program, "u_lightPosition");
+          w.uniformLocations.cameraPosition = this.gl.getUniformLocation(w.program, "u_cameraPosition");
+        }
 
         // Set up normal buffer
         if (geometry.hasNormals) {
@@ -593,7 +611,7 @@ class Scene {
   async render() {
     if (this.gl === null) return null;
 
-    const pickingProgram = (await this.programs)[2]
+    const pickingProgram = (await this.programs)[3];
 
     // Picking framebuffer
 
@@ -845,12 +863,23 @@ class Scene {
 
       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
 
+      // Calculate light position
+      const mainPlayer = this.players.find(player => player.mainPlayer);
+      if (mainPlayer) {
+        this.lightPosition = mainPlayer.position.slice();
+        const vec = v3.normalise(mainPlayer.position);
+
+        this.lightPosition[0] -= vec[0] * rp.CARD_DIST/3;
+        this.lightPosition[2] -= vec[1] * rp.CARD_DIST/3;
+      } else {
+        this.lightPosition = [0, 0, 0];
+      }
 
       // Prepare to draw to canvas
       this.origin.updateWorldMatrix();
       this.resizeCanvas()
-      // this.gl.clearColor(230/255, 230/255, 250/255, 1); // lavender
-      this.gl.clearColor(240/255, 248/255, 1, 1); // alice blue
+      this.gl.clearColor(230/255, 230/255, 250/255, 1); // lavender
+      // this.gl.clearColor(240/255, 248/255, 1, 1); // alice blue
       this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
       this.gl.viewport(0, 0, this.gl.canvas.width, this.gl.canvas.height);
 
@@ -894,11 +923,11 @@ class Scene {
             this.gl.uniformMatrix4fv(w.uniformLocations.viewProjection, false, viewProjectionMatrix);
             this.gl.uniformMatrix4fv(w.uniformLocations.world, false, worldMatrix);
 
-            if (w.textureUnit !== undefined) {
-              this.gl.uniform1i(w.uniformLocations.image, w.textureUnit);
-            } else {
-              // this.gl.uniform4fv(w.uniformLocations.colour, w.uniforms.colour);
-            }
+            if (w.uniformLocations.image) this.gl.uniform1i(w.uniformLocations.image, w.textureUnit);
+            if (w.uniformLocations.colour) this.gl.uniform4fv(w.uniformLocations.colour, w.uniforms.colour);
+            if (w.uniformLocations.cameraPosition) this.gl.uniform3fv(w.uniformLocations.cameraPosition, this.cameraPosition);
+            if (w.uniformLocations.lightPosition) this.gl.uniform3fv(w.uniformLocations.lightPosition, this.lightPosition);
+            if (w.uniformLocations.glossy) this.gl.uniform1f(w.uniformLocations.glossy, (model.type === "player") ? 0 : 0.5);
 
             let primitiveType = this.gl.TRIANGLES;
             let offset = 0;

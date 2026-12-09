@@ -10,6 +10,8 @@ import {Card} from "./objects.js";
 //  - Allow user to adjust rendering parameters for their own client.
 //  - Display names next to player heads.
 //  - Indicator of whose turn it is.
+//  - Add a skybox.
+//  - Maybe the ability to turn head (e.g. when holding right click).
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
 const canvas = document.querySelector("#c");
