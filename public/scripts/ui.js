@@ -108,7 +108,19 @@ class Scene {
 
       const pickingProgram = this.createProgram(vsPicking, fsPicking);
 
-      return [program, texProgram, lightingProgram, pickingProgram];
+      // Text program
+      const vsTextResponse = await fetch("../shaders/vsText.glsl");
+      const vsTextSource = await vsTextResponse.text();
+      const vsText = this.createShader(this.gl.VERTEX_SHADER, vsTextSource);
+
+
+      const fsTextResponse = await fetch("../shaders/fsText.glsl");
+      const fsTextSource = await fsTextResponse.text();
+      const fsText = this.createShader(this.gl.FRAGMENT_SHADER, fsTextSource);
+
+      const textProgram = this.createProgram(vsText, fsText);
+
+      return [program, texProgram, lightingProgram, pickingProgram, textProgram];
     })();
   }
 
@@ -159,7 +171,9 @@ class Scene {
     if (side === "back") this.players.push(player);
     else this.players.unshift(player);
     player.model.setParent(this.origin);
+    player.displayName.model.setParent(this.origin);
     this.addModel(player.model, true);
+    this.addModel(player.displayName.model, false, true);
 
     if (player.mainPlayer) player.position = this.cameraPosition;
 
@@ -190,7 +204,9 @@ class Scene {
     if (this.players.includes(player)) {
       this.players.splice(this.players.indexOf(player), 1);
       this.removeModel(player.model);
+      this.removeModel(player.displayName.model);
       player.model.setParent(null);
+      player.displayName.model.setParent(null);
     }
   }
 
@@ -251,7 +267,7 @@ class Scene {
   removeTable() {
     if (this.table) {
       this.table.model.setParent(null);
-      this.removeModel(table.model);
+      this.removeModel(this.table.model);
       this.table = null;
     }
   }
@@ -297,17 +313,17 @@ class Scene {
   }
 
 
-  async addModel(model, lighting) { // 3D model
+  async addModel(model, lighting, text=false) { // 3D model
     let size, type, normalise, stride, offset;
     let mipLevel, internalFormat, srcFormat, srcType;
 
     const geometries = await model.geometries;
-    const [program, texProgram, lightingProgram] = await this.programs;
+    const [program, texProgram, lightingProgram, pickingProgram, textProgram] = await this.programs;
 
     for (let i=0; i<geometries.length; ++i) {
       const geometry = geometries[i];
       const w = {}; // webgl data
-      w.count = geometry.bufferData.length / 3;
+      w.count = geometry.bufferData.length / ((text) ? 2 : 3); // Text is 2d
       w.vao = this.gl.createVertexArray();
       w.uniforms = {};
       w.uniformLocations = {};
@@ -317,7 +333,7 @@ class Scene {
         w.uniformLocations.colour = this.gl.getUniformLocation(w.program, "u_colour");
         w.uniforms.colour = [1, 0, 0, 1];
       } else {
-        w.program = (lighting) ? lightingProgram : texProgram;
+        w.program = (text) ? textProgram : (lighting) ? lightingProgram : texProgram;
         w.uniformLocations.image = this.gl.getUniformLocation(w.program, "u_image");
         w.texcoordAttribLocation = this.gl.getAttribLocation(w.program, "a_texcoord");
         w.normalAttribLocation = this.gl.getAttribLocation(w.program, "a_normal");
@@ -349,11 +365,27 @@ class Scene {
           this.setTextureBuffer(w, geometry.texcoordBufferData);
 
           // If texture already in use, use that textureUnit.
+          w.textureUnit = 0;
           const image = model.images[i];
           if (image) {
-            if (this.textures.includes(image)) {
-              w.textureUnit = this.textures.indexOf(image)
-            } else {
+            if (this.textures.includes(image)) { // Check for duplicate image
+              w.textureUnit = this.textures.indexOf(image);
+            } 
+
+            if (image.tagName === "CANVAS") { // Check for duplicate canvas image
+              const imageData = image.getContext("2d").getImageData(0, 0, image.width, image.height).data;
+              for (const otherImage of this.textures.slice(1)) {
+                if (otherImage.tagName === "CANVAS") {
+                  const otherImageData = otherImage.getContext("2d").getImageData(0, 0, image.width, image.height).data;
+                  if (imageData.length === otherImageData.length && imageData.filter((val, inx) => val === otherImageData[inx]).length === imageData.length) { // If all values are the same.
+                    w.textureUnit = this.textures.indexOf(otherImage);
+                    break;
+                  }
+                }
+              }
+            }
+
+            if (w.textureUnit === 0) {
               w.textureUnit = this.textureCount++;
               this.textures.push(image);
 
@@ -367,6 +399,9 @@ class Scene {
                 this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
                 this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
 
+                this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, true); // Obj already takes account of flipped y, so do not do that.
+                this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // Keep premultiplied texels for text, (so do not need to times by this.gl.SRC_ALPHA in blendFunc).
+
                 mipLevel = 0;
                 internalFormat = this.gl.RGBA;
                 srcFormat = this.gl.RGBA;
@@ -375,7 +410,7 @@ class Scene {
                 this.gl.generateMipmap(this.gl.TEXTURE_2D);
               };
 
-              if (image.complete) setUpTexture(); // Image has loaded
+              if (image.complete || image.tagName === "CANVAS") setUpTexture(); // Image has loaded
               else image.addEventListener("load", () => { // Image has not loaded yet
                 setUpTexture();
               });
@@ -384,8 +419,13 @@ class Scene {
         }
       }
 
-      const worldMatrixUniformLocation = this.gl.getUniformLocation(w.program, "u_world");
-      const viewProjectionMatrixUniformLocation = this.gl.getUniformLocation(w.program, "u_viewProjection");
+      if (text) {
+        w.uniformLocations.worldView = this.gl.getUniformLocation(w.program, "u_worldView");
+        w.uniformLocations.projection = this.gl.getUniformLocation(w.program, "u_projection");
+      } else {
+        w.uniformLocations.world = this.gl.getUniformLocation(w.program, "u_world");
+        w.uniformLocations.viewProjection = this.gl.getUniformLocation(w.program, "u_viewProjection");
+      }
       const positionAttribLocation = this.gl.getAttribLocation(w.program, "a_position");
 
       // Set up position buffer
@@ -394,7 +434,7 @@ class Scene {
       this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.bufferData), this.gl.STATIC_DRAW);
       this.gl.bindVertexArray(w.vao);
       this.gl.enableVertexAttribArray(positionAttribLocation);
-      size = 3;
+      size = (text) ? 2 : 3; // Text is 2d
       type = this.gl.FLOAT;
       normalise = false;
       stride = 0;
@@ -402,8 +442,6 @@ class Scene {
       this.gl.vertexAttribPointer(positionAttribLocation, size, type, normalise, stride, offset);
 
       w.uniforms.worldMatrix = m4.yawRotation(Math.PI); // y is opposite way around for models
-      w.uniformLocations.world = worldMatrixUniformLocation;
-      w.uniformLocations.viewProjection = viewProjectionMatrixUniformLocation;
 
       model.ws.push(w);
     }
@@ -781,6 +819,9 @@ class Scene {
       this.gl.enable(this.gl.CULL_FACE);
       this.gl.cullFace(this.gl.BACK);
       this.gl.enable(this.gl.DEPTH_TEST);
+      this.gl.depthMask(true);
+      this.gl.disable(this.gl.BLEND);
+
       this.gl.clearColor(0, 0, 0, 0);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
 
@@ -883,16 +924,18 @@ class Scene {
       this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
       this.gl.viewport(0, 0, this.gl.canvas.width, this.gl.canvas.height);
 
-      // Draw models to canvas
+      // Draw opaque models to canvas
       for (const model of this.models) {
         if (model.toBeRemoved && this.models.includes(model)) {
           this.models.splice(this.models.indexOf(model), 1);
-        } else if (model.ready && model.rendering) {
-          for (const w of model.ws) {
-            this.gl.disable(this.gl.CULL_FACE);
-            this.gl.cullFace(this.gl.BACK);
-            this.gl.enable(this.gl.DEPTH_TEST);
+        } else if (model.ready && model.rendering && model.type !== "text") {
+          this.gl.enable(this.gl.CULL_FACE);
+          this.gl.cullFace(this.gl.BACK);
+          this.gl.enable(this.gl.DEPTH_TEST);
+          this.gl.depthMask(true);
+          this.gl.disable(this.gl.BLEND);
 
+          for (const w of model.ws) {
             if (w.program !== previousProgram) {
               this.gl.useProgram(w.program);
               previousProgram = w.program;
@@ -905,15 +948,19 @@ class Scene {
 
             let worldMatrix = m4.multiply(model.worldMatrix, w.uniforms.worldMatrix);
             if (model.type === "player") {
-              if (model.obj.mainPlayer) continue; // No head for main player
+              if (model.parentObj.mainPlayer) continue; // No head for main player
               
               // Adjust player head model
-              const vec = v3.normalise(model.obj.position);
-              worldMatrix = m4.multiply(m4.translation(...vec.map(val => -val*rp.CARD_DIST/3)), worldMatrix);
-              worldMatrix = m4.multiply(m4.translation(0, -rp.CARD_DIST/3, 0), worldMatrix);
+              const vec = v3.normalise(model.parentObj.position);
+              worldMatrix = m4.translate(worldMatrix, ...vec.map(val => -val*rp.CARD_DIST/3));
+              worldMatrix = m4.translate(worldMatrix, 0, -rp.CARD_DIST/3, 0);
               worldMatrix = m4.multiply(worldMatrix, m4.rollRotation(Math.PI));
 
               worldMatrix = m4.multiply(worldMatrix, m4.scaling(.15, .15, .15));
+
+              // Set up location for display name text
+              const worldViewMatrix = m4.multiply(viewMatrix, m4.translate(worldMatrix, vec[0]*rp.CARD_DIST/6, -rp.CARD_DIST/5, vec[2]*rp.CARD_DIST/6));
+              model.parentObj.displayName.position = worldViewMatrix.slice(12, 15);
             } else if (model.type === "table") {
               // Adjust table model
               worldMatrix = m4.multiply(worldMatrix, m4.scaling(1.2, 1.2, 1.2));
@@ -938,6 +985,48 @@ class Scene {
         }
 
         if (model.startRendering) model.rendering = true;
+      }
+
+      // Draw transparent models to canvas
+      for (const model of this.models) {
+        if (model.ready && model.rendering && model.type === "text") {
+          this.gl.disable(this.gl.CULL_FACE);
+          this.gl.enable(this.gl.DEPTH_TEST);
+          this.gl.depthMask(false);
+          this.gl.enable(this.gl.BLEND);
+          this.gl.blendFunc(this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
+
+          for (const w of model.ws) {
+            if (w.program !== previousProgram) {
+              this.gl.useProgram(w.program);
+              previousProgram = w.program;
+            }
+            if (w.vao !== previousVao) {
+              this.gl.bindVertexArray(w.vao);
+              previousVao = w.vao;
+            }
+
+            let worldViewMatrix = m4.scaling(model.parentObj.texture.width, model.parentObj.texture.height, 1);
+            worldViewMatrix = m4.multiply(worldViewMatrix, m4.scaling(0.1, 0.1, 1)); // Make the text proportions fit with the scales
+            worldViewMatrix = m4.multiply(worldViewMatrix, m4.rollRotation(Math.PI));
+
+            if (this.players.map(player => player.displayName.model).includes(model)) {
+              if (this.players.find(player => player.displayName.model === model).mainPlayer) continue; // No name text for main player
+              worldViewMatrix = m4.translate(worldViewMatrix, ...model.parentObj.position);
+            }
+
+            this.gl.uniformMatrix4fv(w.uniformLocations.projection, false, projectionMatrix);
+            this.gl.uniformMatrix4fv(w.uniformLocations.worldView, false, worldViewMatrix);
+
+            this.gl.uniform1i(w.uniformLocations.image, w.textureUnit);
+
+            let primitiveType = this.gl.TRIANGLES;
+            let offset = 0;
+            this.gl.drawArrays(primitiveType, offset, w.count);
+          }
+
+          model.copySource();
+        }
       }
 
       if (this.active) requestAnimationFrame(draw);

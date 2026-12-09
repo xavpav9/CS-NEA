@@ -59,7 +59,7 @@ class Game {
     this.scene.render();
   }
 
-  clearPlayerInfo() {
+  clearScene() {
     while (this.players.length) {
       const player = this.players.shift();
 
@@ -74,6 +74,7 @@ class Game {
     this.removeTricks();
     this.removeDiscards();
     this.removePickupPile();
+    this.removeTable();
   }
 
   removeCards() {

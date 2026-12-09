@@ -3,13 +3,13 @@ import {rp} from "./ui.js";
 import {Card} from "./objects.js";
 
 // TODO:
-//  - Spamming refresh canvas causes players to duplicate.
 //  - When hovering at bottom of card, it jitters.
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break. It seems that two players are affected by this, and in a 3 player game, show that the card numbers are 17, 16 and 18?
 //  - Add validation to every argument received over the websocket.
 //  - Allow user to adjust rendering parameters for their own client.
 //  - Display names next to player heads.
 //  - Indicator of whose turn it is.
+//    - Discard pile highlights?
 //  - Add a skybox.
 //  - Maybe the ability to turn head (e.g. when holding right click).
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
@@ -98,6 +98,7 @@ const WebsocketHandler = (function() {
   let uuid = document.cookie.split(";").map(cookie => cookie.trim().split("=")).find(keyVal => keyVal[0] === "uuid")[1];
   let score = 0;
   let connected = false;
+  let refreshing = false;
 
   sendCardsBtn.addEventListener("click", evt => {
     const selection = game.getCardSelection();
@@ -127,16 +128,20 @@ const WebsocketHandler = (function() {
   });
 
   refreshCanvasBtn.addEventListener("click", evt => {
-    if (game.dealt) {
+    if (game.dealt && !refreshing) {
+      refreshing = true; // Allows for refresh button to be idempotent. Resets after a refresh-cards command.
       const mainPlayer = game.getMainPlayer();
+      game.clearScene();
 
-      game.clearPlayerInfo();
       DomHandler.clearPlayers();
       game.addPlayer("back", true, uuid, name);
       DomHandler.addPlayer("back", uuid, name, score);
 
       mainPlayer.passingSelection = false;
       mainPlayer.sorting = false;
+
+      game.createPickupPile();
+      game.createTable();
       websocket.send(`refresh ${canvas.dataset.gameid} ${name} ${uuid}`);
     }
   });
@@ -349,6 +354,7 @@ const WebsocketHandler = (function() {
           };
           setTimeout(() => clearAnimationBacklogAfterReload(), 500);
 
+          refreshing = false;
           break;
         case "refresh-discard":
           otherPlayerUUID = args[0];

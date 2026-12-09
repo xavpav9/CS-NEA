@@ -1,0 +1,13 @@
+# Vertices 
+v -0.5 -0.5
+v -0.5 0.5
+v 0.5 -0.5
+v 0.5 0.5
+# Texcoords
+vt 0 1
+vt 0 0
+vt 1 1
+vt 1 0
+# Two triangles
+f 1/1 2/2 3/3
+f 2/2 3/3 4/4

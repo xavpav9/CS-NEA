@@ -79,10 +79,10 @@ class TRS {
 }
 
 class Model extends Node { // 3D Model
-  constructor(type, obj, geometryFile, textureFiles, atlasTexcoords=null, hasSource=true) { // override texcoords for card atlas
+  constructor(type, parentObj, geometryFile, textureFiles, atlasTexcoords=null, hasSource=true) { // override texcoords for card atlas
     super(hasSource);
     this.type = type; // e.g. "card", "player", etc.
-    this.obj = obj; // The instance of the "card", "player", etc.
+    this.parentObj = parentObj; // The instance of the "card", "player", etc.
     this.ws = []; // webgl data (each geometry will have one)
 
     this.ready = false; // Whether Buffers/vaos/uniforms have been setup
@@ -91,25 +91,29 @@ class Model extends Node { // 3D Model
     this.toBeRemoved = false; // Remove model on next frame
     this.reset = true; // Whether the source animation should reset on each frame
 
-    this.geometries = this.parseGeometry(`../models/${geometryFile}`, atlasTexcoords); // promise
-    this.images = this.getImage(textureFiles.map(tF => `../textures/${tF}`)); // promise
+    this.geometries = this.parseGeometry(geometryFile, atlasTexcoords); // promise
+    this.images = this.getImage(textureFiles); // not a promise
   }
 
   static textureCache = {};
-  getImage(files) {
-
+  getImage(filenames) {
     const images = [];
-    for (const file of files) {
-      const key = JSON.stringify(file);
-      if (Model.textureCache[key]) {
-        images.push(Model.textureCache[key]);
-        continue;
-      }
+    for (const filename of filenames) {
       const image = new Image();
-      image.src = file;
-      images.push(image);
+      if (typeof filename === "string") {
+        const file = `../textures/${filename}`;
+        const key = JSON.stringify(file);
+        if (Model.textureCache[key]) {
+          images.push(Model.textureCache[key]);
+          continue;
+        }
+        image.src = file;
+        Model.textureCache[key] = image;
+        images.push(image);
+      } else {
+        images.push(filename); // Filename can also just be the texture itself
+      }
 
-      Model.textureCache[key] = image;
     }
 
     return images;
@@ -163,7 +167,8 @@ class Model extends Node { // 3D Model
 
 
   static geometryCache = {};
-  async parseGeometry(file, atlasTexcoords=null) { // obj files only
+  async parseGeometry(filename, atlasTexcoords=null) { // obj files only
+    const file = `../models/${filename}`;
     const key = JSON.stringify([file, atlasTexcoords]); // TODO: May not actually store properly?
     if (Model.geometryCache[key]) return structuredClone(Model.geometryCache[key]); // structuredClone since geometry can be edited for texcoord changes. Therefore, the changes would affect other models with the same geometry and original atlas texcoords.
 
@@ -231,7 +236,7 @@ class Model extends Node { // 3D Model
     geometry.normalBufferData = [];
     for (const face of geometry.faces) {
       geometry.bufferData.push(...geometry.vertices[face[0]-1]);
-      if (geometry.hasTexcoords) geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1].map((val, inx) => (inx === 1) ? 1-val : val)); // Flip y value (obj is from bottom left. rendering is from to pleft.)
+      if (geometry.hasTexcoords) geometry.texcoordBufferData.push(...geometry.texcoords[face[1]-1]);
       if (geometry.hasNormals) geometry.normalBufferData.push(...geometry.normals[face[2]-1]);
     }
   }
@@ -465,6 +470,7 @@ class Player {
 
     // Rendering attributes
     this.model = new Model("player", this, "head.obj", ["head.png", "eye.png", "eye.png"], null, false);
+    this.displayName = new Text(this.scene, this.name, 100, 20);
     this.position = [0, 0, 0]; // Position in world
     this.angle = 0; // Angle around table
 
@@ -645,6 +651,37 @@ class Table {
 
   static geometryFile = "table.obj";
   static textureFile = "table.png";
+}
+
+class Text {
+  constructor(scene, text, width, height) {
+    this.scene = scene;
+    this.texture = Text.makeTextCanvas(text, width, height);
+    this.model = new Model("text", this, Text.geometryFile, [this.texture]);
+    this.position = [0, 0, 0]; // Position of parentObj in world
+  }
+
+  static geometryFile = "unit-quad.obj";
+
+  static makeTextCanvas(text, width, height) {
+    const textContext = document.createElement("canvas").getContext("2d");
+
+    textContext.canvas.width = width;
+    textContext.canvas.height = height;
+
+    // Set up textContext
+    textContext.font = "20px monospace";
+    textContext.textAlign = "center";
+    textContext.textBaseline = "middle";
+    textContext.fillStyle = "black";
+
+
+    textContext.clearRect(0, 0, width, height);
+    textContext.fillText(text, width/2, height/2);
+    // textContext.fillRect(0, 0, width, height);
+
+    return textContext.canvas;
+  }
 }
 
 export {
