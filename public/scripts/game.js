@@ -1,6 +1,6 @@
 import Scene from "./ui.js";
 import {rp} from "./ui.js";
-import {Model, Card, Player, Pickup, Trick, Animation, Table} from "./objects.js";
+import {Model, Card, Player, Pickup, Trick, Animation, Table, Skybox} from "./objects.js";
 
 class Deck {
   constructor(scene) {
@@ -55,6 +55,7 @@ class Game {
 
     this.createPickupPile();
     this.createTable();
+    this.createSkybox();
     this.players = [];
     this.scene.render();
   }
@@ -75,6 +76,7 @@ class Game {
     this.removeDiscards();
     this.removePickupPile();
     this.removeTable();
+    this.removeSkybox();
   }
 
   removeCards() {
@@ -123,6 +125,7 @@ class Game {
   }
 
   removePickupPile() {
+    this.pickupPile = null;
     this.scene.removePickupPile();
   }
 
@@ -132,7 +135,18 @@ class Game {
   }
 
   removeTable() {
+    this.table = null;
     this.scene.removeTable();
+  }
+
+  createSkybox() {
+    this.skybox = new Skybox(this.scene);
+    this.scene.setSkybox(this.skybox);
+  }
+
+  removeSkybox() {
+    this.skybox = null;
+    this.scene.removeSkybox();
   }
 
   getPlayer(uuid) {

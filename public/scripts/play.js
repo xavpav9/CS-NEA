@@ -10,7 +10,6 @@ import {Card} from "./objects.js";
 //  - Display names next to player heads.
 //  - Indicator of whose turn it is.
 //    - Discard pile highlights?
-//  - Add a skybox.
 //  - Maybe the ability to turn head (e.g. when holding right click).
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
@@ -142,6 +141,7 @@ const WebsocketHandler = (function() {
 
       game.createPickupPile();
       game.createTable();
+      game.createSkybox();
       websocket.send(`refresh ${canvas.dataset.gameid} ${name} ${uuid}`);
     }
   });

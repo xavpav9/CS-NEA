@@ -43,6 +43,7 @@ class Scene {
     this.active = true; // Whether rendering or not
     this.pickupPile = null; // Pickup pile at centre
     this.table = null; // Table underneath
+    this.skybox = null; // Background
 
     this.mouseX = -1;
     this.mouseY = -1;
@@ -120,7 +121,19 @@ class Scene {
 
       const textProgram = this.createProgram(vsText, fsText);
 
-      return [program, texProgram, lightingProgram, pickingProgram, textProgram];
+      // Skybox program
+      const vsSkyboxResponse = await fetch("../shaders/vsSkybox.glsl");
+      const vsSkyboxSource = await vsSkyboxResponse.text();
+      const vsSkybox = this.createShader(this.gl.VERTEX_SHADER, vsSkyboxSource);
+
+
+      const fsSkyboxResponse = await fetch("../shaders/fsSkybox.glsl");
+      const fsSkyboxSource = await fsSkyboxResponse.text();
+      const fsSkybox = this.createShader(this.gl.FRAGMENT_SHADER, fsSkyboxSource);
+
+      const skyboxProgram = this.createProgram(vsSkybox, fsSkybox);
+
+      return [program, texProgram, lightingProgram, pickingProgram, textProgram, skyboxProgram];
     })();
   }
 
@@ -172,8 +185,8 @@ class Scene {
     else this.players.unshift(player);
     player.model.setParent(this.origin);
     player.displayName.model.setParent(this.origin);
-    this.addModel(player.model, true);
-    this.addModel(player.displayName.model, false, true);
+    this.addModel(player.model, "lighting");
+    this.addModel(player.displayName.model, "text");
 
     if (player.mainPlayer) player.position = this.cameraPosition;
 
@@ -259,8 +272,8 @@ class Scene {
   setTable(table) {
     this.table = table;
 
-    this.addModel(table.model, true);
-    table.model.setParent(this.origin);
+    this.addModel(table.model, "lighting");
+    this.table.model.setParent(this.origin);
   }
 
 
@@ -273,13 +286,30 @@ class Scene {
   }
 
 
+  setSkybox(skybox) {
+    this.skybox = skybox;
+
+    this.addModel(skybox.model, "skybox");
+    this.skybox.model.setParent(this.origin);
+  }
+
+
+  removeSkybox() {
+    if (this.skybox) {
+      this.skybox.model.setParent(null);
+      this.removeModel(this.skybox.model);
+      this.skybox = null;
+    }
+  }
+
+
   async addPlayerCard(card) {
     if (!this.playerCards.includes(card)) this.playerCards.push(card);
 
     card.model.setParent(card.player.model);
 
     if (!card.model.ready) {
-      if (!this.models.includes(card.model)) this.addModel(card.model, true);
+      if (!this.models.includes(card.model)) this.addModel(card.model, "lighting");
     } else {
       card.model.startRendering = true;
     }
@@ -300,7 +330,7 @@ class Scene {
     card.model.setParent(card.doc.model);
 
     if (!card.model.ready) {
-      if (!this.models.includes(card.model)) this.addModel(card.model, true);
+      if (!this.models.includes(card.model)) this.addModel(card.model, "lighting");
     }
   }
 
@@ -313,17 +343,21 @@ class Scene {
   }
 
 
-  async addModel(model, lighting, text=false) { // 3D model
+  async addModel(model, programType) { // 2/3D model
     let size, type, normalise, stride, offset;
     let mipLevel, internalFormat, srcFormat, srcType;
 
+    const lighting = (programType === "lighting");
+    const text = (programType === "text");
+    const skybox = (programType === "skybox");
+
     const geometries = await model.geometries;
-    const [program, texProgram, lightingProgram, pickingProgram, textProgram] = await this.programs;
+    const [program, texProgram, lightingProgram, pickingProgram, textProgram, skyboxProgram] = await this.programs;
 
     for (let i=0; i<geometries.length; ++i) {
       const geometry = geometries[i];
       const w = {}; // webgl data
-      w.count = geometry.bufferData.length / ((text) ? 2 : 3); // Text is 2d
+      w.count = geometry.bufferData.length / ((text || skybox) ? 2 : 3); // Text and skybox are 2d
       w.vao = this.gl.createVertexArray();
       w.uniforms = {};
       w.uniformLocations = {};
@@ -333,8 +367,7 @@ class Scene {
         w.uniformLocations.colour = this.gl.getUniformLocation(w.program, "u_colour");
         w.uniforms.colour = [1, 0, 0, 1];
       } else {
-        w.program = (text) ? textProgram : (lighting) ? lightingProgram : texProgram;
-        w.uniformLocations.image = this.gl.getUniformLocation(w.program, "u_image");
+        w.program = (skybox) ? skyboxProgram : (text) ? textProgram : (lighting) ? lightingProgram : texProgram;
         w.texcoordAttribLocation = this.gl.getAttribLocation(w.program, "a_texcoord");
         w.normalAttribLocation = this.gl.getAttribLocation(w.program, "a_normal");
 
@@ -360,14 +393,16 @@ class Scene {
         }
 
 
-        if (geometry.hasTexcoords) {
-          // Set up texture coordinate buffer
-          this.setTextureBuffer(w, geometry.texcoordBufferData);
+        if (geometry.hasTexcoords || skybox) {
+          if (!skybox) { // Skybox does not have texcoords
+            w.uniformLocations.image = this.gl.getUniformLocation(w.program, "u_image");
+            this.setTextureBuffer(w, geometry.texcoordBufferData);
+          }
 
-          // If texture already in use, use that textureUnit.
           w.textureUnit = 0;
           const image = model.images[i];
           if (image) {
+            // If texture already in use, use that textureUnit.
             if (this.textures.includes(image)) { // Check for duplicate image
               w.textureUnit = this.textures.indexOf(image);
             } 
@@ -386,34 +421,121 @@ class Scene {
             }
 
             if (w.textureUnit === 0) {
-              w.textureUnit = this.textureCount++;
-              this.textures.push(image);
+              if (skybox) {
+                const setUpCubemap = () => {
+                  // Get the faces for the cubemap
+                  const images = [];
+                  for (let j=0; j<6; ++j) {
+                    const imageCanvas = document.createElement("canvas");
+                    const context = imageCanvas.getContext("2d");
 
-              const setUpTexture = () => {
-                const texture = this.gl.createTexture();
-                this.gl.activeTexture(this.gl.TEXTURE0 + w.textureUnit);
-                this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
+                    const sideLength = image.width/4; // or image.height/3. Side length of actual image
+                    const sideOffset = 2; // Cut off piece of image, such that no lines seep through at the edges.
+                    const offsetSideLength = sideLength - 2*sideOffset;
 
-                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
-                this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
+                    imageCanvas.width = offsetSideLength;
+                    imageCanvas.height = offsetSideLength;
 
-                this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, true); // Obj already takes account of flipped y, so do not do that.
-                this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // Keep premultiplied texels for text, (so do not need to times by this.gl.SRC_ALPHA in blendFunc).
+                    /*
+                     * image looks like this:
+                     * -@--
+                     * @@@@
+                     * -@--
+                     * Where @ is a face of the cube.
+                     *
+                     */
 
-                mipLevel = 0;
-                internalFormat = this.gl.RGBA;
-                srcFormat = this.gl.RGBA;
-                srcType = this.gl.UNSIGNED_BYTE;
-                this.gl.texImage2D(this.gl.TEXTURE_2D, mipLevel, internalFormat, srcFormat, srcType, image);
-                this.gl.generateMipmap(this.gl.TEXTURE_2D);
-              };
+                    let sourceX = sideOffset, sourceY = sideOffset;
+                    if (j === 0 || j === 5) {
+                      // Image needs to be flipped for +-Y due to how they are stored. flips along left/top, so must translate first.
+                      context.translate(offsetSideLength, offsetSideLength);
+                      context.scale(-1, -1);
+                      sourceX += sideLength;
+                      if (j === 5) sourceY += 2*sideLength;
+                    } else {
+                      sourceX += (j-1)*sideLength;
+                      sourceY += sideLength;
+                    }
+                    const sourceWidth = offsetSideLength;
+                    const sourceHeight = offsetSideLength;
+                    
+                    const destinationX = 0;
+                    const destinationY = 0;
+                    const destinationWidth = offsetSideLength;
+                    const destinationHeight = offsetSideLength;
 
-              if (image.complete || image.tagName === "CANVAS") setUpTexture(); // Image has loaded
-              else image.addEventListener("load", () => { // Image has not loaded yet
-                setUpTexture();
-              });
+                    context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, destinationX, destinationY, destinationWidth, destinationHeight);
+                    document.body.appendChild(imageCanvas);
+                    images.push(imageCanvas);
+                  }
+
+                  
+                  const texture = this.gl.createTexture();
+                  this.gl.activeTexture(this.gl.TEXTURE0 + w.textureUnit);
+                  this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, texture);
+
+                  this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR_MIPMAP_LINEAR);
+
+                  this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, false); // Keep flipped y
+
+                  mipLevel = 0;
+                  internalFormat = this.gl.RGBA;
+                  srcFormat = this.gl.RGBA;
+                  srcType = this.gl.UNSIGNED_BYTE;
+
+                  for (let j=0; j<6; ++j) {
+                    const target = [
+                      this.gl.TEXTURE_CUBE_MAP_POSITIVE_Y,
+                      this.gl.TEXTURE_CUBE_MAP_POSITIVE_X,
+                      this.gl.TEXTURE_CUBE_MAP_NEGATIVE_Z,
+                      this.gl.TEXTURE_CUBE_MAP_NEGATIVE_X,
+                      this.gl.TEXTURE_CUBE_MAP_POSITIVE_Z,
+                      this.gl.TEXTURE_CUBE_MAP_NEGATIVE_Y,
+                    ][j];
+                    this.gl.texImage2D(target, mipLevel, internalFormat, srcFormat, srcType, images[j]);
+                  }
+                  this.gl.generateMipmap(this.gl.TEXTURE_CUBE_MAP);
+                };
+
+                const loadedImages = [false, false, false, false, false, false];
+
+                if (image.complete) setUpCubemap(); // Image has loaded
+                else image.addEventListener("load", () => { // Image has not loaded yet
+                  setUpCubemap();
+                });
+              } else {
+                // Set up texture coordinate buffer
+
+                w.textureUnit = this.textureCount++;
+                this.textures.push(image);
+
+                const setUpTexture = () => {
+                  const texture = this.gl.createTexture();
+                  this.gl.activeTexture(this.gl.TEXTURE0 + w.textureUnit);
+                  this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
+
+
+                  this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
+                  this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
+                  this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
+                  this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
+
+                  this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, true); // .obj file already takes account of flipped y, so do not do that.
+                  this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); // Keep premultiplied texels for text, (so do not need to times by this.gl.SRC_ALPHA in blendFunc).
+
+                  mipLevel = 0;
+                  internalFormat = this.gl.RGBA;
+                  srcFormat = this.gl.RGBA;
+                  srcType = this.gl.UNSIGNED_BYTE;
+                  this.gl.texImage2D(this.gl.TEXTURE_2D, mipLevel, internalFormat, srcFormat, srcType, image);
+                  this.gl.generateMipmap(this.gl.TEXTURE_2D);
+                };
+
+                if (image.complete || image.tagName === "CANVAS") setUpTexture(); // Image has loaded
+                else image.addEventListener("load", () => { // Image has not loaded yet
+                  setUpTexture();
+                });
+              }
             }
           }
         }
@@ -422,6 +544,9 @@ class Scene {
       if (text) {
         w.uniformLocations.worldView = this.gl.getUniformLocation(w.program, "u_worldView");
         w.uniformLocations.projection = this.gl.getUniformLocation(w.program, "u_projection");
+      } else if (skybox) {
+        w.uniformLocations.skybox = this.gl.getUniformLocation(w.program, "u_skybox");
+        w.uniformLocations.viewDirectionProjectionInverse = this.gl.getUniformLocation(w.program, "u_viewDirectionProjectionInverse");
       } else {
         w.uniformLocations.world = this.gl.getUniformLocation(w.program, "u_world");
         w.uniformLocations.viewProjection = this.gl.getUniformLocation(w.program, "u_viewProjection");
@@ -434,7 +559,7 @@ class Scene {
       this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array(geometry.bufferData), this.gl.STATIC_DRAW);
       this.gl.bindVertexArray(w.vao);
       this.gl.enableVertexAttribArray(positionAttribLocation);
-      size = (text) ? 2 : 3; // Text is 2d
+      size = (text || skybox) ? 2 : 3; // Text and skybox are 2d
       type = this.gl.FLOAT;
       normalise = false;
       stride = 0;
@@ -722,7 +847,7 @@ class Scene {
       // Set up cameraMatrix and card translations
       let cameraMatrix = m4.identity();
       for (const player of this.players) {
-        const playerCameraMatrix = m4.lookAt(player.position, [0, -2, 2])
+        const playerCameraMatrix = m4.lookAt(player.position, [0, -2, 2]);
         player.model.localMatrix = playerCameraMatrix;
         if (player.mainPlayer) cameraMatrix = playerCameraMatrix;
 
@@ -820,6 +945,7 @@ class Scene {
       this.gl.cullFace(this.gl.BACK);
       this.gl.enable(this.gl.DEPTH_TEST);
       this.gl.depthMask(true);
+      this.gl.depthFunc(this.gl.LESS);
       this.gl.disable(this.gl.BLEND);
 
       this.gl.clearColor(0, 0, 0, 0);
@@ -926,13 +1052,14 @@ class Scene {
 
       // Draw opaque models to canvas
       for (const model of this.models) {
-        if (model.toBeRemoved && this.models.includes(model)) {
+        if (model.toBeRemoved && this.models.includes(model)) { // Remove removed models
           this.models.splice(this.models.indexOf(model), 1);
         } else if (model.ready && model.rendering && model.type !== "text") {
           this.gl.enable(this.gl.CULL_FACE);
           this.gl.cullFace(this.gl.BACK);
           this.gl.enable(this.gl.DEPTH_TEST);
           this.gl.depthMask(true);
+          this.gl.depthFunc(this.gl.LESS);
           this.gl.disable(this.gl.BLEND);
 
           for (const w of model.ws) {
@@ -987,12 +1114,45 @@ class Scene {
         if (model.startRendering) model.rendering = true;
       }
 
+      // Draw skybox
+      if (this.skybox && this.skybox.model.ready && this.skybox.model.rendering) {
+        this.gl.disable(this.gl.CULL_FACE);
+        this.gl.enable(this.gl.DEPTH_TEST);
+        this.gl.depthMask(false);
+        this.gl.depthFunc(this.gl.LEQUAL); // z set to 1.0 (such that it is in the background)
+        this.gl.disable(this.gl.BLEND);
+
+        const model = this.skybox.model;
+        const w = model.ws[0];
+
+        this.gl.useProgram(w.program);
+        this.gl.bindVertexArray(w.vao);
+
+        const directionViewMatrix = viewMatrix.slice();
+        directionViewMatrix[12] = 0;
+        directionViewMatrix[13] = 0;
+        directionViewMatrix[14] = 0;
+
+        const viewDirectionProjectionInverseMatrix = m4.inverse(m4.multiply(projectionMatrix, directionViewMatrix));
+
+        this.gl.uniformMatrix4fv(w.uniformLocations.viewDirectionProjectionInverse, false, viewDirectionProjectionInverseMatrix);
+
+        this.gl.uniform1i(w.uniformLocations.skybox, w.textureUnit);
+
+        let primitiveType = this.gl.TRIANGLES;
+        let offset = 0;
+        this.gl.drawArrays(primitiveType, offset, w.count);
+
+        model.copySource();
+      }
+
       // Draw transparent models to canvas
       for (const model of this.models) {
         if (model.ready && model.rendering && model.type === "text") {
           this.gl.disable(this.gl.CULL_FACE);
           this.gl.enable(this.gl.DEPTH_TEST);
           this.gl.depthMask(false);
+          this.gl.depthFunc(this.gl.LESS);
           this.gl.enable(this.gl.BLEND);
           this.gl.blendFunc(this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
 

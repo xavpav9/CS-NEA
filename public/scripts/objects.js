@@ -113,7 +113,6 @@ class Model extends Node { // 3D Model
       } else {
         images.push(filename); // Filename can also just be the texture itself
       }
-
     }
 
     return images;
@@ -684,6 +683,16 @@ class Text {
   }
 }
 
+class Skybox {
+  constructor(scene) {
+    this.scene = scene;
+    this.model = new Model("skybox", this, Skybox.geometryFile, [Skybox.textureFile]);
+  }
+
+  static geometryFile = "quad.obj";
+  static textureFile = "room-skybox.png";
+}
+
 export {
   Model,
   Card,
@@ -700,4 +709,5 @@ export {
   Trick,
 
   Table,
+  Skybox,
 };
