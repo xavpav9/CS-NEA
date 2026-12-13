@@ -422,8 +422,8 @@ class Scene {
 
             if (w.textureUnit === 0) {
               if (skybox) {
-                const setUpCubemap = () => {
-                  // Get the faces for the cubemap
+                const setUpCubeMap = () => {
+                  // Get the faces for the cube map
                   const images = [];
                   for (let j=0; j<6; ++j) {
                     const imageCanvas = document.createElement("canvas");
@@ -465,7 +465,6 @@ class Scene {
                     const destinationHeight = offsetSideLength;
 
                     context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, destinationX, destinationY, destinationWidth, destinationHeight);
-                    document.body.appendChild(imageCanvas);
                     images.push(imageCanvas);
                   }
 
@@ -499,9 +498,9 @@ class Scene {
 
                 const loadedImages = [false, false, false, false, false, false];
 
-                if (image.complete) setUpCubemap(); // Image has loaded
+                if (image.complete) setUpCubeMap(); // Image has loaded
                 else image.addEventListener("load", () => { // Image has not loaded yet
-                  setUpCubemap();
+                  setUpCubeMap();
                 });
               } else {
                 // Set up texture coordinate buffer
