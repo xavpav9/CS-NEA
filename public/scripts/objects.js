@@ -439,7 +439,11 @@ class Trick extends DOC {
 class Discard extends DOC {
   constructor(scene, cards=[]) {
     super(scene, cards);
+    this.model = new Model("discard", this, Discard.geometryFile, [Discard.textureFile]);
   }
+
+  static geometryFile = "discard.obj";
+  static textureFile = "card-atlas.png";
 
   moveBottomCardToTrick(trick, cardInx) {
     const card = this.cards.shift();

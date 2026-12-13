@@ -7,9 +7,6 @@ import {Card} from "./objects.js";
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break. It seems that two players are affected by this, and in a 3 player game, show that the card numbers are 17, 16 and 18?
 //  - Add validation to every argument received over the websocket.
 //  - Allow user to adjust rendering parameters for their own client.
-//  - Display names next to player heads.
-//  - Indicator of whose turn it is.
-//    - Discard pile highlights?
 //  - Maybe the ability to turn head (e.g. when holding right click).
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
@@ -224,9 +221,8 @@ const WebsocketHandler = (function() {
           break;
         case "turn":
           otherPlayerUUID = args[0];
-          game.players.forEach((player, inx) => {
-            player.turn = (otherPlayerUUID === player.uuid);
-          });
+
+          game.setPlayerTurns(otherPlayerUUID);
           break;
         case "play-card":
           otherPlayerUUID = args[0];
@@ -378,6 +374,7 @@ const WebsocketHandler = (function() {
           const scores = args.slice();
           game.setState("hand-end");
           DomHandler.setCurrentScore(0);
+          game.setPlayerTurns(null);
 
           setTimeout(() => {
             game.updateScores(scores);

@@ -92,8 +92,8 @@ class Game {
   }
 
   removeTricks() {
-    for (const trick of this.scene.tricks) {
-      this.scene.removeTrick(trick);
+    while (this.scene.tricks.length) {
+      this.scene.removeTrick(this.scene.tricks[0]);
       // These have no rendered model. (Model only has a node in the scene graph).
     }
 
@@ -103,8 +103,8 @@ class Game {
   }
 
   removeDiscards() {
-    for (const discard of this.scene.discards) {
-      this.scene.removeDiscard(discard);
+    while (this.scene.discards.length) {
+      this.scene.removeDiscard(this.scene.discards[0]);
       // These have no rendered model. (Model only has a node in the scene graph).
     }
 
@@ -167,6 +167,21 @@ class Game {
     const card = new Card(this.scene, cardType);
     card.player = player;
     player.discard.addCard(card);
+  }
+
+  setPlayerTurns(currentPlayerTurnUUID) {
+    const setTurns = () => {
+      if (this.players.every(player => player.discard.model.ready)) {
+        this.players.forEach((player, inx) => {
+          player.turn = (currentPlayerTurnUUID === player.uuid);
+          player.discard.model.ws[0].uniforms.colour = [0, (player.turn) ? 1 : 0, 0, 1];
+        });
+      } else {
+        setTimeout(() => setTurns(), 50);
+      }
+    };
+
+    setTurns();
   }
 
   sortMainPlayerCards() {

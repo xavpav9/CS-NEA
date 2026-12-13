@@ -172,11 +172,23 @@ class Scene {
     const position = card.model.worldMatrix.slice(12,15);
 
     // Set origin of position to the discard model
-    for (let i=0; i<3; ++i) position[i] -= card.player.discard.model.source.translation[i];
+    // world_position = trs * relative_position
+    // therefore: relative_position = inverseTrs * world_position
+    const trsMatrix = card.player.discard.model.currentSource.getMatrix();
+    const trsInverseMatrix = m4.inverse(trsMatrix);
+    const positionRelativeToDiscard = position.concat(1).map((val, inx, arr) => {
+      let newVal = 0;
+      for (let i=0; i<4; ++i) {
+        newVal += arr[i] * trsInverseMatrix[inx + 4*i];
+      }
+      return newVal;
+    }).slice(0, 3);
+
+    // for (let i=0; i<3; ++i) position[i] -= card.player.discard.model.source.translation[i];
 
     this.playerCards.splice(this.playerCards.indexOf(card), 1);
 
-    card.setAnimation(new Animation("play", rp.PLAY_ANIMATION_TIME, rp.PLAY_ANIMATION_TIME, position));
+    card.setAnimation(new Animation("play", rp.PLAY_ANIMATION_TIME, rp.PLAY_ANIMATION_TIME, positionRelativeToDiscard));
     card.reverseAnimation("play");
   }
 
@@ -243,12 +255,14 @@ class Scene {
     this.discards.push(discard);
 
     discard.model.setParent(this.origin);
+    this.addModel(discard.model);
   }
 
 
   removeDiscard(discard) {
     if (this.discards.includes(discard)) {
       this.discards.splice(this.discards.indexOf(discard), 1);
+      this.removeModel(discard.model);
       discard.model.setParent(null);
     }
   }
@@ -365,7 +379,7 @@ class Scene {
       if (!(geometry.hasNormals || geometry.hasTexcoords)) {
         w.program = program;
         w.uniformLocations.colour = this.gl.getUniformLocation(w.program, "u_colour");
-        w.uniforms.colour = [1, 0, 0, 1];
+        w.uniforms.colour = [0, 0, 0, 1];
       } else {
         w.program = (skybox) ? skyboxProgram : (text) ? textProgram : (lighting) ? lightingProgram : texProgram;
         w.texcoordAttribLocation = this.gl.getAttribLocation(w.program, "a_texcoord");
@@ -709,12 +723,11 @@ class Scene {
   setDiscardCardModel(card, count) {
     const model = card.model;
 
-    model.source.rotation[1] += card.player.angle;
     model.source.translation[1] += 0.025 + 0.05 * count; // 0.05 = depth of card
 
-    if (!card.getAnimation()) {
-      model.source.scaling[0] *= 2;
-      model.source.scaling[2] *= 2;
+    if (card.getAnimation()) { // Remove the 2x scaling of discard pile
+      model.source.scaling[0] *= .5;
+      model.source.scaling[2] *= .5;
     }
 
     return model;
@@ -878,6 +891,10 @@ class Scene {
         player.discard.model.source.translation[1] += 0;
         player.discard.model.source.translation[2] += player.position[2] * 0.3;
 
+        player.discard.model.source.rotation[1] += player.angle;
+
+        player.discard.model.source.scaling[0] *= 2;
+        player.discard.model.source.scaling[2] *= 2;
 
         let discardCardCount = 0;
         for (const card of player.discard.cards) {
