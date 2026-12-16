@@ -77,6 +77,8 @@ class Game {
     this.removePickupPile();
     this.removeTable();
     this.removeSkybox();
+    this.scene.cameraRoll = this.scene.defaultCameraRoll;
+    this.scene.cameraPitch = this.scene.defaultCameraPitch;
   }
 
   removeCards() {

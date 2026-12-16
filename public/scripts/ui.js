@@ -45,13 +45,43 @@ class Scene {
     this.table = null; // Table underneath
     this.skybox = null; // Background
 
+    this.dragging = false;
+    this.draggingSensitivity = 2;
     this.mouseX = -1;
     this.mouseY = -1;
+    this.mouseXClick = -1;
+    this.mouseYClick = -1;
+
+    this.defaultCameraRoll = -Math.atan2(this.cameraPosition[1], this.cameraPosition[2]) - Math.PI/64;
+    this.defaultCameraPitch = Math.PI/2;
+    this.cameraRoll = this.defaultCameraRoll;
+    this.cameraPitch = this.defaultCameraPitch;
+    this.deltaCameraRoll = 0; // difference in roll/pitch due to a drag
+    this.deltaCameraPitch = 0;
 
     this.gl.canvas.addEventListener("mousemove", evt => {
       const rect = this.canvas.getBoundingClientRect();
       this.mouseX = evt.clientX - rect.left;
       this.mouseY = evt.clientY - rect.top;
+    });
+
+    this.gl.canvas.addEventListener("mouseup", evt => {
+      this.dragging = false;
+      this.cameraRoll += this.deltaCameraRoll;
+      this.cameraPitch += this.deltaCameraPitch;
+      this.deltaCameraRoll = 0;
+      this.deltaCameraPitch = 0;
+      this.mouseXClick = -1;
+      this.mouseYClick = -1;
+    });
+
+    this.gl.canvas.addEventListener("mousedown", evt => {
+      if (evt.button === 1) {
+        this.dragging = true;
+        const rect = this.canvas.getBoundingClientRect();
+        this.mouseXClick = evt.clientX - rect.left;
+        this.mouseYClick = evt.clientY - rect.top;
+      };
     });
 
     this.gl.canvas.addEventListener("click", evt => {
@@ -856,10 +886,28 @@ class Scene {
         doc.model.source.reset();
       }
 
+
+      // Set the camera angles due to player dragging the screen.
+      if (this.dragging) {
+        this.deltaX = (this.mouseX - this.mouseXClick) * this.draggingSensitivity;
+        this.deltaY = (this.mouseY - this.mouseYClick) * this.draggingSensitivity;
+        this.deltaCameraPitch = this.deltaX/this.canvas.width;
+        this.deltaCameraRoll = this.deltaY/this.canvas.height;
+      }
+      const cameraPitch = this.cameraPitch + this.deltaCameraPitch;
+      const cameraRoll = this.cameraRoll + this.deltaCameraRoll;
+
       // Set up cameraMatrix and card translations
       let cameraMatrix = m4.identity();
       for (const player of this.players) {
-        const playerCameraMatrix = m4.lookAt(player.position, [0, -2, 2]);
+        let playerCameraMatrix = m4.lookAt(player.position, [0, -2, 2]);
+        if (player.mainPlayer) {
+          const x = Math.cos(cameraPitch) * Math.cos(cameraRoll) + player.position[0];
+          const y = Math.sin(cameraRoll) + player.position[1];
+          const z = -Math.sin(cameraPitch) * Math.cos(cameraRoll) + player.position[2];
+
+          playerCameraMatrix = m4.lookAt(player.position, [x, y, z]);
+        }
         player.model.localMatrix = playerCameraMatrix;
         if (player.mainPlayer) cameraMatrix = playerCameraMatrix;
 
@@ -1032,7 +1080,7 @@ class Scene {
       }
 
       // Card has been hovered on for at least two frames. Therefore, start an "up" animation.
-      if (this.currentID && this.currentID === oldID && this.canvas.matches(":hover")) {
+      if (!this.dragging && this.currentID && this.currentID === oldID && this.canvas.matches(":hover")) {
         const card = allCards.find(val => val.id === this.currentID);
 
         if (card.player && card.player.mainPlayer && !card.doc) {
