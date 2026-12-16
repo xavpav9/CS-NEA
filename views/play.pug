@@ -7,9 +7,12 @@ block head
 
 block content
   canvas#c(data-gameid=gameID)
-  button#refresh-canvas Refresh Canvas
-  button#send-cards Send Cards
-  button#sort-cards Sort Cards
-  button#play-card Play Card
+  div#buttons
+    button#refresh-canvas Refresh Canvas
+    button#send-cards Send Cards
+    button#sort-cards Sort Cards
+    button#play-card Play Card
+    button#zoom-in +
+    button#zoom-out -
   p#current-score 0
   div#scores

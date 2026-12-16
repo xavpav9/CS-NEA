@@ -79,6 +79,7 @@ class Game {
     this.removeSkybox();
     this.scene.cameraRoll = this.scene.defaultCameraRoll;
     this.scene.cameraPitch = this.scene.defaultCameraPitch;
+    this.scene.zoom = 1;
   }
 
   removeCards() {
@@ -295,6 +296,14 @@ class Game {
     this.players.forEach((player, inx) => {
       player.score = scores[inx];
     });
+  }
+
+  zoomIn() {
+    this.scene.zoomIn();
+  }
+
+  zoomOut() {
+    this.scene.zoomOut();
   }
 
   deal() {

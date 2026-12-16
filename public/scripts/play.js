@@ -7,7 +7,6 @@ import {Card} from "./objects.js";
 //  - Sometimes, a card is not loaded properly (rendered at the origin, but not in anyone's hand) and can cause the game to break. It seems that two players are affected by this, and in a 3 player game, show that the card numbers are 17, 16 and 18?
 //  - Add validation to every argument received over the websocket.
 //  - Allow user to adjust rendering parameters for their own client.
-//  - Ability to zoom in/out.
 //  - FIX ALL ANIMATION INCONSISTENCIES ACROSS CLIENTS.
 
 const canvas = document.querySelector("#c");
@@ -89,6 +88,8 @@ const WebsocketHandler = (function() {
   const sortCardsBtn = document.querySelector("#sort-cards");
   const playCardBtn = document.querySelector("#play-card");
   const refreshCanvasBtn = document.querySelector("#refresh-canvas");
+  const zoomInBtn = document.querySelector("#zoom-in");
+  const zoomOutBtn = document.querySelector("#zoom-out");
 
   let name = document.cookie.split(";").map(cookie => cookie.trim().split("=")).find(keyVal => keyVal[0] === "user")[1];
   let uuid = document.cookie.split(";").map(cookie => cookie.trim().split("=")).find(keyVal => keyVal[0] === "uuid")[1];
@@ -142,6 +143,9 @@ const WebsocketHandler = (function() {
       websocket.send(`refresh ${canvas.dataset.gameid} ${name} ${uuid}`);
     }
   });
+
+  zoomInBtn.addEventListener("click", () => game.zoomIn());
+  zoomOutBtn.addEventListener("click", () => game.zoomOut());
 
   websocket.addEventListener("open", () => {
     connected = true;

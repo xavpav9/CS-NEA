@@ -45,8 +45,9 @@ class Scene {
     this.table = null; // Table underneath
     this.skybox = null; // Background
 
+    this.zoom = 1;
     this.dragging = false;
-    this.draggingSensitivity = 2;
+    this.draggingSensitivity = 2.2;
     this.mouseX = -1;
     this.mouseY = -1;
     this.mouseXClick = -1;
@@ -220,6 +221,14 @@ class Scene {
 
     card.setAnimation(new Animation("play", rp.PLAY_ANIMATION_TIME, rp.PLAY_ANIMATION_TIME, positionRelativeToDiscard));
     card.reverseAnimation("play");
+  }
+
+  zoomIn() {
+    if (this.zoom <= 9.9) this.zoom += 0.05;
+  }
+
+  zoomOut() {
+    if (this.zoom >= 0.1) this.zoom -= 0.05;
   }
 
   async addPlayer(player, side) {
@@ -951,9 +960,27 @@ class Scene {
         }
       }
 
+
+      // Current viewing frustum with zoom applied:
+      const aspect = this.gl.canvas.clientWidth / this.gl.canvas.clientHeight;
+      const top = Math.tan(fovY * 0.5) * near / this.zoom;
+      const bottom = -top;
+      const right = aspect * top;
+      const left = -right;
+      const frustumWidth = Math.abs(right - left);
+      const frustumHeight = Math.abs(top - bottom);
+
       // Set up viewProjectionMatrix
       const viewMatrix = m4.inverse(cameraMatrix);
-      const projectionMatrix = m4.perspective(fovY, this.gl.canvas.width/this.gl.canvas.height, near, far);
+      // const projectionMatrix = m4.perspective(fovY, aspect, near, far); // For zero zoom.
+      const projectionMatrix = m4.frustum(
+        left,
+        right,
+        bottom,
+        top,
+        near,
+        far,
+      );
       const viewProjectionMatrix = m4.multiply(projectionMatrix, viewMatrix);
 
 
@@ -971,14 +998,6 @@ class Scene {
       let previousVao = null;
 
       // Prepare frustum for picking framebuffer
-      // Current viewing frustum:
-      const aspect = this.gl.canvas.clientWidth / this.gl.canvas.clientHeight;
-      const top = Math.tan(fovY * 0.5) * near;
-      const bottom = -top;
-      const right = aspect * top;
-      const left = -right;
-      const width = Math.abs(right - left);
-      const height = Math.abs(top - bottom);
 
       // One pixel viewing frustum:
       const pixelXRatio = this.mouseX / this.gl.canvas.clientWidth; // How far along it is relative to width. Range: 0->1.
@@ -986,15 +1005,15 @@ class Scene {
       const onePixelXRatio = 1 / this.gl.canvas.clientWidth;
       const onePixelYRatio = 1 / this.gl.canvas.clientHeight;
 
-      const leftOfPixel = left + pixelXRatio * width;
-      const bottomOfPixel = bottom + pixelYRatio * height;
+      const leftOfPixel = left + pixelXRatio * frustumWidth;
+      const bottomOfPixel = bottom + pixelYRatio * frustumHeight;
 
       // Set up picking viewProjectionMatrix
       const pickingProjectionMatrix = m4.frustum(
         leftOfPixel,
-        leftOfPixel + width*onePixelXRatio,
+        leftOfPixel + frustumWidth*onePixelXRatio,
         bottomOfPixel,
-        bottomOfPixel + height*onePixelYRatio,
+        bottomOfPixel + frustumHeight*onePixelYRatio,
         near,
         far,
       );
