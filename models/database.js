@@ -19,7 +19,7 @@ CREATE TABLE Users (
 );
 
 CREATE TABLE Games (
-  game_id BIGINT PRIMARY KEY,
+  game_id BIGSERIAL PRIMARY KEY,
   max_player_count INT,
   current_player_turn INT,
   start_datetime TIMESTAMP
@@ -29,7 +29,7 @@ CREATE TABLE GameUsers (
   game_user_id BIGSERIAL PRIMARY KEY,
   user_id BIGINT REFERENCES Users(user_id),
   game_id BIGINT REFERENCES Games(game_id),
-  score INT,
+  name VARCHAR(40),
   player_location INT,
   in_use BOOL
 );

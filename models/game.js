@@ -6,9 +6,11 @@ const Game = (function() {
     return (res && res.rows.length) ? res.rows[0] : false;
   }
 
-  async function addGame(gameID, maxPlayerCount, currentPlayerTurn=0) {
-    const res = await queryDatabase("INSERT INTO Games(game_id, max_player_count, current_player_turn, start_datetime) VALUES ($1, $2, $3, to_timestamp($4 / 1000.0));", [gameID, maxPlayerCount, currentPlayerTurn, Date.now()]);
-    return res;
+  async function addGame(maxPlayerCount, currentPlayerTurn=0) {
+    const res = await queryDatabase("INSERT INTO Games(max_player_count, current_player_turn, start_datetime) VALUES ($1, $2, to_timestamp($3 / 1000.0));", [maxPlayerCount, currentPlayerTurn, Date.now()]);
+    const gameID = (await queryDatabase("SELECT currval(pg_get_serial_sequence('Games', 'game_id')) from Games;")).rows[0].currval;
+
+    return gameID;
   }
 
   async function updatePlayerCount(id, maxPlayerCount) {

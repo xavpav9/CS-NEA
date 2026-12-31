@@ -22,6 +22,7 @@ class Player {
     this.joined = bot; // Whether the player has joined the game yet (bots always joined)
     this.previousPlayer = null; // The player who is passing their cards to this player.
     this.readyForRedeal = true; // Whether they are ready for the cards to be redealt (not used for bots)
+    this.handsWon = 0;
   }
 
   send(message) {
@@ -205,10 +206,7 @@ class GameLogic {
 
         // Update handwinner database statistics
         for (const otherPlayer of this.players) {
-          if (otherPlayer.userID && otherPlayer.userID !== 1) {
-            if (handWinners.includes(otherPlayer)) User.winHand(otherPlayer.userID);
-            else User.loseHand(otherPlayer.userID);
-          }
+          if (handWinners.includes(otherPlayer)) otherPlayer.handsWon += 1;
         }
 
         // Send hand end information
@@ -230,31 +228,7 @@ class GameLogic {
         }
 
         if (highestScore >= LOSING_SCORE && playersWithHighestScore.length === 1) { // There is winner (aka one loser)
-
-          // Update gamewinner database statistics
-          const gameWinners = [];
-          let lowestScore = LOSING_SCORE*10000;
-          for (const otherPlayer of this.players) {
-            if (otherPlayer.score === lowestScore) gameWinners.push(otherPlayer);
-            else if (otherPlayer.score < lowestScore) {
-              while (gameWinners.length) gameWinners.pop();
-              gameWinners.push(otherPlayer);
-              lowestScore = otherPlayer.score;
-            }
-          }
-
-          for (const otherPlayer of this.players) {
-            if (otherPlayer.userID && otherPlayer.userID !== 1) {
-              if (gameWinners.includes(otherPlayer)) User.winGame(otherPlayer.userID);
-              else User.loseGame(otherPlayer.userID);
-            }
-          }
-
-          for (const otherPlayer of this.players) {
-            otherPlayer.send(`game-end`);
-          }
-
-          this.setState("game-end");
+          this.finish();
         } else { // No loser, so redeal
           this.resetCards();
 
@@ -525,6 +499,25 @@ class GameLogic {
   }
 
   finish() { //TODO Actually make the game end;
+
+    // Get winners
+    const gameWinners = [];
+    let lowestScore = LOSING_SCORE*10000;
+    for (const otherPlayer of this.players) {
+      if (otherPlayer.score === lowestScore) gameWinners.push(otherPlayer);
+      else if (otherPlayer.score < lowestScore) {
+        while (gameWinners.length) gameWinners.pop();
+        gameWinners.push(otherPlayer);
+        lowestScore = otherPlayer.score;
+      }
+    }
+
+    // Update all player database statistics
+    for (const otherPlayer of this.players) {
+      if (otherPlayer.userID && otherPlayer.userID !== 1) {
+        User.endGame(otherPlayer.userID, gameWinners.includes(otherPlayer), otherPlayer.handsWon, this.handNumber);
+      }
+    }
     this.setState("game-end");
 
     for (const otherPlayer of this.players) {

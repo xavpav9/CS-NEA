@@ -7,12 +7,12 @@ const GameUser = (function() {
   }
 
   async function getGameUsersInfoByGameID(gameID) {
-    const res = await queryDatabase("SELECT * FROM GameUsers WHERE game_id = $1", [gameID]);
+    const res = await queryDatabase("SELECT * FROM GameUsers WHERE game_id = $1;", [gameID]);
     return (res && res.rows.length) ? res.rows : [];
   }
 
-  async function addGameUser(userID, gameID, playerLocation) {
-    const res = await queryDatabase("INSERT INTO GameUsers(user_id, game_id, score, player_location, in_use) VALUES ($1, $2, 0, $3, true);", [userID, gameID, playerLocation]);
+  async function addGameUser(userID, gameID, name, playerLocation) {
+    const res = await queryDatabase("INSERT INTO GameUsers(user_id, game_id, name, player_location, in_use) VALUES ($1, $2, $3, $4, true);", [userID, gameID, name, playerLocation]);
     return res;
   }
 

@@ -6,12 +6,15 @@ import Game from "./../models/game.js";
 
 const TABLE_SIZE = 4;
 const MAX_GAME_ID = 1_000_000_000_000;
-for (let i=0; i<3; ++i) new Table(generateGameID());
 
-function getRoot(req, res) {
+async function getRoot(req, res) {
   const user = req.session.user;
   const gameID = req.params["gameID"];
   const gameIDs = {};
+
+  for (let i=Object.keys(Table.tables).length; i<3; ++i) {
+    new Table(await generateGameID());
+  }
 
   for (const tableID in Table.tables) {
     gameIDs[tableID] = Table.getPlayers(tableID);
@@ -26,6 +29,7 @@ function getRoot(req, res) {
 
 async function postRoot(req, res) {
   const gameID = parseInt(req.body.gameID);
+  const name = req.session.user;
   const table = Table.tables[gameID];
 
   //WARN: Possible security issue:
@@ -43,7 +47,7 @@ async function postRoot(req, res) {
 
     const existingGameUsers = await GameUser.getGameUsersInfoByGameID(gameID);
 
-    await GameUser.addGameUser(userID, gameID, existingGameUsers.length);
+    await GameUser.addGameUser(userID, gameID, name, existingGameUsers.length);
     console.log(`User '${req.session.user}' (${(userID !== 1) ? "" : "not "}signed in) connected to gameID ${gameID}.`);
 
 
@@ -55,13 +59,9 @@ async function postRoot(req, res) {
   }
 }
 
-function generateGameID() {
-  let gameID;
-  const currentGameIDs = Object.keys(Table.tables).concat(Object.keys(GameLogic.games)).map(num => parseInt(num)); // TODO: Get this information from the database when fully set up (for past games).
-  do {
-   gameID = Math.floor(Math.random() * MAX_GAME_ID);
-  } while (currentGameIDs.includes(gameID));
-
+async function generateGameID() {
+  // Add game to database
+  const gameID = await Game.addGame(TABLE_SIZE);
   return gameID;
 }
 
@@ -70,8 +70,7 @@ const websockets = [];
 async function sendTable(table) {
   table.ready = true;
 
-  // Add game to database and GameLogics.games
-  await Game.addGame(table.id, TABLE_SIZE);
+  // Add game to GameLogics.games (already in database)
   const game = new GameLogic(table.id);
 
   // Set up bots
@@ -80,7 +79,7 @@ async function sendTable(table) {
     for (const bot of table.getBots()) {
       const newBot = game.addBot(bot.uuid, bot.name);
 
-      await GameUser.addGameUser(1, game.id, playerLocation);
+      await GameUser.addGameUser(1, game.id, bot.name, playerLocation);
       newBot.index = game.newestPlayerIndex;
       game.newestPlayerIndex++;
       playerLocation++;

@@ -1,5 +1,7 @@
 import GameLogic from "./game.js";
 import Game from "./../models/game.js";
+import User from "./../models/user.js";
+import GameUser from "./../models/game-user.js";
 
 // TODO:
 //  - Fix issues regarding players rejoining games after joining new games, or joining running games that they are not a part of or even just joining a game which does not exist.
@@ -13,28 +15,28 @@ async function get(req, res) {
 
   req.session.gameID = gameID;
 
-  // TODO: If game is full (check database), redirect player elsewhere.
-
-
   if (uuid.length) { // TODO: Breaks if you reload before a deal.
     const game = GameLogic.games[gameID];
-    if (game) {
-      const player = game.getPlayer(uuid);
-      if (player) player.online = true;
-    }
+    if (!game) res.redirect("/join");
+
+    const player = game.getPlayer(uuid);
+    if (!player) res.redirect("/join");
+
+    player.online = true;
   } else if (gameID && name) {
     uuid = crypto.randomUUID();
     res.cookie("uuid", uuid);
 
-    const game = GameLogic.games[gameID] || new GameLogic(gameID);
+    const game = GameLogic.games[gameID];
+
+    if (!game) res.redirect("/join");
+
     const gameInfo = await Game.getGameInfoByID(gameID);
     const maxPlayerCount = gameInfo.max_player_count;
+    if (!gameInfo || game.players.length >= maxPlayerCount) res.redirect("/join");
 
-    if (gameInfo && game.players.length < maxPlayerCount) {
-      const newPlayer = game.addPlayer(uuid, name, null);
-      newPlayer.userID = userID;
-      // TODO: Add player to database.
-    }
+    const newPlayer = game.addPlayer(uuid, name, null);
+    newPlayer.userID = userID;
   }
 
   res.render("play", {
@@ -115,6 +117,12 @@ function handleGame(ws) {
 
             const maxPlayerCount = gameInfo.max_player_count;
             if (!game.dealt && game.players.every(player => player.joined)) {
+              for (const player of game.players) {
+                if (player.userID && player.userID !== 1) {
+                  User.startGame(player.userID);
+                }
+              }
+
               game.nextHand(0);
               game.deal();
             } else if (["start", "main"].includes(game.state)) {
