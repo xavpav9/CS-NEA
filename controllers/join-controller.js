@@ -39,10 +39,7 @@ async function postRoot(req, res) {
     const userID = parseInt((req.session.userID) ? req.session.userID : 1);
     let gameInfo = await Game.getGameInfoByID(gameID);
 
-    if (!gameInfo) { // Game with this ID does not exist in database yet
-      await Game.addGame(gameID, TABLE_SIZE, 0);
-      gameInfo = await Game.getGameInfoByID(gameID);
-    }
+    if (!gameInfo) return;
 
     const existingGameUsers = await GameUser.getGameUsersInfoByGameID(gameID);
 
@@ -70,8 +67,25 @@ function generateGameID() {
 
 const websockets = [];
 
-function sendTable(table) {
+async function sendTable(table) {
   table.ready = true;
+
+  // Add game to database and GameLogics.games
+  await Game.addGame(table.id, TABLE_SIZE);
+  const game = new GameLogic(table.id);
+
+  // Set up bots
+  if (table.players.length !== table.getPlayers().length) {
+    let playerLocation = 0;
+    for (const bot of table.getBots()) {
+      const newBot = game.addBot(bot.uuid, bot.name);
+
+      await GameUser.addGameUser(1, game.id, playerLocation);
+      newBot.index = game.newestPlayerIndex;
+      game.newestPlayerIndex++;
+      playerLocation++;
+    }
+  }
 
   // Delete and replace table
   const newTable = new Table(generateGameID());
@@ -83,17 +97,6 @@ function sendTable(table) {
   // Send user to play webpage
   for (const player of table.getPlayers()) {
     player.send(`play ${table.id}`);
-  }
-
-  // Set up bots
-  if (table.players.length !== table.getPlayers().length) {
-    const game = new GameLogic(table.id);
-
-    for (const bot of table.getBots()) {
-      const newBot = game.addBot(bot.uuid, bot.name);
-      newBot.index = game.newestPlayerIndex;
-      game.newestPlayerIndex++;
-    }
   }
 }
 

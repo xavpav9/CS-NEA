@@ -1,3 +1,5 @@
+import User from "./../models/user.js";
+
 const TIME_BETWEEN_BOT_TURNS = 1200;
 const LOSING_SCORE = 100;
 
@@ -7,6 +9,7 @@ class Player {
     this.uuid = uuid;
     this.name = name;
     this.bot = bot; // Whether the player is a bot.
+    this.userID = null; // userID from database & session
     this.index = null; // Index in game order
     this.score = 0;
     this.selectionCards = [];
@@ -171,6 +174,8 @@ class GameLogic {
         this.nextHand();
 
         // Calculate new scores
+        const handWinners = [];
+        let lowestScore = 100;
         for (const otherPlayer of this.players) {
           let score = this.getScore(otherPlayer.tricks.reduce((acc, trick) => acc.concat(trick), []));
           otherPlayer.tricks = []; // Clear tricks
@@ -180,11 +185,30 @@ class GameLogic {
             for (const notOtherPlayer of this.players) {
               if (otherPlayer !== notOtherPlayer) notOtherPlayer.score += 26;
             }
+
+            while (handWinners.length) handWinners.pop();
+            handWinners.push(otherPlayer);
+            lowestScore = 0;
             break;
+          }
+
+          if (score === lowestScore) handWinners.push(otherPlayer);
+          else if (score < lowestScore) {
+            while (handWinners.length) handWinners.pop();
+            handWinners.push(otherPlayer);
+            lowestScore = score;
           }
 
           otherPlayer.score += score;
           otherPlayer.readyForRedeal = false;
+        }
+
+        // Update handwinner database statistics
+        for (const otherPlayer of this.players) {
+          if (otherPlayer.userID && otherPlayer.userID !== 1) {
+            if (handWinners.includes(otherPlayer)) User.winHand(otherPlayer.userID);
+            else User.loseHand(otherPlayer.userID);
+          }
         }
 
         // Send hand end information
@@ -193,7 +217,7 @@ class GameLogic {
         }
         this.setState("hand-end");
 
-        // Check if winner
+        // Check if there is a loser
         let highestScore = 0;
         const playersWithHighestScore = [];
 
@@ -205,14 +229,33 @@ class GameLogic {
           } else if (otherPlayer.score === highestScore) playersWithHighestScore.push(otherPlayer);
         }
 
-        console.log(highestScore, playersWithHighestScore);
         if (highestScore >= LOSING_SCORE && playersWithHighestScore.length === 1) { // There is winner (aka one loser)
+
+          // Update gamewinner database statistics
+          const gameWinners = [];
+          let lowestScore = LOSING_SCORE*10000;
+          for (const otherPlayer of this.players) {
+            if (otherPlayer.score === lowestScore) gameWinners.push(otherPlayer);
+            else if (otherPlayer.score < lowestScore) {
+              while (gameWinners.length) gameWinners.pop();
+              gameWinners.push(otherPlayer);
+              lowestScore = otherPlayer.score;
+            }
+          }
+
+          for (const otherPlayer of this.players) {
+            if (otherPlayer.userID && otherPlayer.userID !== 1) {
+              if (gameWinners.includes(otherPlayer)) User.winGame(otherPlayer.userID);
+              else User.loseGame(otherPlayer.userID);
+            }
+          }
+
           for (const otherPlayer of this.players) {
             otherPlayer.send(`game-end`);
           }
 
           this.setState("game-end");
-        } else { // No winner, so redeal
+        } else { // No loser, so redeal
           this.resetCards();
 
           const redealCards = () => {
@@ -240,7 +283,7 @@ class GameLogic {
   }
 
   playBotTurns() { // Plays all bot turns until current player is not a bot.
-    const bot = this.getTurnPlayer();
+    const bot = this.getTurnPlayer(); // A player who has left is also a bot.
     if (bot.bot) {
       setTimeout(() => {
         let cardInx = 0;
@@ -257,20 +300,22 @@ class GameLogic {
 
   selectBotCards() {
     for (const bot of this.getBots()) {
-      const selectionCards = [];
-      const selectionIndices = [];
-      for (let i=0; i<3; ++i) {
-        let cardInx, cardType;
-        do {
-          cardInx = Math.floor(Math.random() * bot.cards.length);
-          cardType = bot.cards[cardInx];
-        } while (selectionCards.includes(cardType));
+      if (bot.selectionCards.length === 0) {
+        const selectionCards = [];
+        const selectionIndices = [];
+        for (let i=0; i<3; ++i) {
+          let cardInx, cardType;
+          do {
+            cardInx = Math.floor(Math.random() * bot.cards.length);
+            cardType = bot.cards[cardInx];
+          } while (selectionCards.includes(cardType));
 
-        selectionCards.push(cardType);
-        selectionIndices.push(cardInx);
+          selectionCards.push(cardType);
+          selectionIndices.push(cardInx);
+        }
+        bot.selectionCards = selectionCards;
+        bot.selectionIndices = selectionIndices;
       }
-      bot.selectionCards = selectionCards;
-      bot.selectionIndices = selectionIndices;
     }
   }
 
@@ -477,6 +522,16 @@ class GameLogic {
 
       return indexMapper[inx];
     }
+  }
+
+  finish() { //TODO Actually make the game end;
+    this.setState("game-end");
+
+    for (const otherPlayer of this.players) {
+      otherPlayer.send(`game-end`);
+    }
+
+    console.log("game ended");
   }
 
   delete() {

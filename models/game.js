@@ -7,7 +7,7 @@ const Game = (function() {
   }
 
   async function addGame(gameID, maxPlayerCount, currentPlayerTurn=0) {
-    const res = await queryDatabase("INSERT INTO Games(game_id, max_player_count, current_player_turn) VALUES ($1, $2, $3);", [gameID, maxPlayerCount, currentPlayerTurn]);
+    const res = await queryDatabase("INSERT INTO Games(game_id, max_player_count, current_player_turn, start_datetime) VALUES ($1, $2, $3, to_timestamp($4 / 1000.0));", [gameID, maxPlayerCount, currentPlayerTurn, Date.now()]);
     return res;
   }
 

@@ -21,11 +21,36 @@ const User = (function() {
     return res;
   }
 
+  async function winHand(userID) {
+    const res = await queryDatabase("UPDATE Users SET hands_played = hands_played + 1, hands_won = hands_won + 1 WHERE user_id = $1;", [userID]);
+    return res;
+  }
+
+  async function loseHand(userID) {
+    const res = await queryDatabase("UPDATE Users SET hands_played = hands_played + 1 WHERE user_id = $1;", [userID]);
+    return res;
+  }
+
+  async function winGame(userID) {
+    const res = await queryDatabase("UPDATE Users SET games_played = games_played + 1, games_won = games_won + 1 WHERE user_id = $1;", [userID]);
+    return res;
+  }
+
+  async function loseGame(userID) {
+    const res = await queryDatabase("UPDATE Users SET games_played = games_played + 1 WHERE user_id = $1;", [userID]);
+    return res;
+  }
+
   return {
     getUserInfoByID,
     getUserInfoByEmail,
     addUser,
     updateName,
+
+    winHand,
+    loseHand,
+    winGame,
+    loseGame,
   };
 })();
 

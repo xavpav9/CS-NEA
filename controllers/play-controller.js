@@ -32,6 +32,7 @@ async function get(req, res) {
 
     if (gameInfo && game.players.length < maxPlayerCount) {
       const newPlayer = game.addPlayer(uuid, name, null);
+      newPlayer.userID = userID;
       // TODO: Add player to database.
     }
   }
@@ -137,7 +138,7 @@ function handleGame(ws) {
 
             ws.send(game.state);
             ws.send(`animation-backlog ${JSON.stringify(game.pastAnimations)}`);
-            if (game.dealt && game.state === "start") game.sendBotSelectionAnimation(); // Must send after animation-backlog, otherwise it gets cleared.
+            if (game.dealt && game.state === "start") game.sendBotSelectionAnimation(); // Must send after animation-backlog, otherwise it gets cleared. // TODO: Do not need to resend to all players.
           }
         }
         break;
@@ -282,12 +283,21 @@ function handleGame(ws) {
       player.selectionCards = [];
       player.selectionIndices = [];
       player.online = false;
-      player.bot = true;
+      player.bot = true; // They are now a bot!
       game.clearPlayerPastAnimations(player);
 
       for (const otherPlayer of game.getPlayers()) {
         if (otherPlayer !== player) {
           otherPlayer.send(`player-leave ${player.uuid}`);
+        }
+      }
+
+      if (game.getPlayers().length === 0) game.finish(); // No players left
+      else {
+        if (game.state === "main") game.playBotTurns();
+        else if (game.state === "start") {
+          game.selectBotCards();
+          game.sendBotSelectionAnimation();
         }
       }
     }

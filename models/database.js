@@ -10,13 +10,19 @@ CREATE TABLE Users (
   user_id BIGSERIAL PRIMARY KEY,
   name VARCHAR(40),
   email VARCHAR(40),
-  password VARCHAR(80)
+  password VARCHAR(80),
+
+  games_played INT DEFAULT 0,
+  games_won INT DEFAULT 0,
+  hands_played INT DEFAULT 0,
+  hands_won INT DEFAULT 0
 );
 
 CREATE TABLE Games (
   game_id BIGINT PRIMARY KEY,
   max_player_count INT,
-  current_player_turn INT
+  current_player_turn INT,
+  start_datetime TIMESTAMP
 );
 
 CREATE TABLE GameUsers (
@@ -45,13 +51,13 @@ const pool = new Pool({
   port: 5432,
   database: "mydb",
   */
-  connectionString: "postgresql://postgres:postgres@localhost:5432/mydb",
+  connectionString: "postgresql://postgres:postgres@localhost:5432/hearts_db",
 });
 
 async function seedDatabase() {
   console.log("seeding database...")
   const client = new Client({
-    connectionString: "postgresql://postgres:postgres@localhost:5432/mydb",
+    connectionString: "postgresql://postgres:postgres@localhost:5432/hearts_db",
   });
 
   const password = await bcrypt.hash("123412341234", 1);
